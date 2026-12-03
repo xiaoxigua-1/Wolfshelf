@@ -5,9 +5,3 @@
 
 # stray editor/agent temp files
 *.tmpcheck
-
-# docker test env
-docker/test/.env
-
-# docker test runtime config (local-only)
-docker/test/config/
