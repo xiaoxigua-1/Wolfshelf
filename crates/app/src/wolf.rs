@@ -5,7 +5,6 @@
 //! switches the stream producer to the game. The API itself lives in the
 //! `wolf-api` crate.
 
-use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
 use wolf_api::{
@@ -237,52 +236,12 @@ fn resolve_game_launch_target(game: &Game) -> Option<(PathBuf, Option<PathBuf>)>
         let exe = path.file_name().map(PathBuf::from);
         return Some((host_dir, exe));
     }
-    Some((path.to_path_buf(), find_exe(path)))
-}
-
-/// Breadth-first search for a plausible game executable, preferring shallow
-/// files and skipping common helper executables.
-fn find_exe(root: &Path) -> Option<PathBuf> {
-    let mut queue: VecDeque<(PathBuf, usize)> = VecDeque::from([(root.to_path_buf(), 0)]);
-    while let Some((dir, depth)) = queue.pop_front() {
-        if depth > 5 {
-            continue;
-        }
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        let mut subdirs = Vec::new();
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                subdirs.push(path);
-            } else if is_exe(&path) && !is_ignored_exe(&path) {
-                return path.strip_prefix(root).ok().map(Path::to_path_buf);
-            }
-        }
-        for subdir in subdirs {
-            queue.push_back((subdir, depth + 1));
-        }
-    }
-    None
-}
-
-fn is_exe(path: &Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
-}
-
-fn is_ignored_exe(path: &Path) -> bool {
-    let name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    [
-        "unins", "uninstall", "setup", "install", "config", "dxsetup", "vcredist", "crash",
-        "updater", "update",
-    ]
-    .iter()
-    .any(|needle| name.contains(needle))
+    // Prefer the executable chosen when the game was added; otherwise detect.
+    let chosen = game.exe_path.trim();
+    let exe = if !chosen.is_empty() {
+        Some(PathBuf::from(chosen))
+    } else {
+        crate::exe::find_best_exe(path).map(PathBuf::from)
+    };
+    Some((path.to_path_buf(), exe))
 }

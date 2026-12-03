@@ -189,10 +189,15 @@ impl BatchAddView {
             let outcome = cx
                 .background_spawn(async move {
                     crate::runtime::block_on(async {
+                        // Auto-detect the executable; the user can change it later.
+                        let exe_path =
+                            crate::exe::find_best_exe(std::path::Path::new(&dir_path))
+                                .unwrap_or_default();
                         match crate::scraper::fetch_metadata(&source, &query, token.clone()).await {
                             Ok(Some(meta)) => {
                                 let mut game = data::game_from_dlsite(&game_id, &meta, None);
                                 game.dir_path = dir_path;
+                                game.exe_path = exe_path.clone();
                                 game.source = source.clone();
                                 // Fetch + cache the cover image (best-effort).
                                 if let Ok(url) =
@@ -210,6 +215,7 @@ impl BatchAddView {
                                 // No match: fall back to a local entry.
                                 let mut game = data::local_game(game_id, name);
                                 game.dir_path = dir_path;
+                                game.exe_path = exe_path.clone();
                                 let _ = crate::db::upsert_game(&pool, &game).await;
                                 Ok(game)
                             }

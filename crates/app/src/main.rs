@@ -3,6 +3,7 @@ mod config;
 mod data;
 mod db;
 mod dialogs;
+mod exe;
 mod images;
 mod library;
 mod record;

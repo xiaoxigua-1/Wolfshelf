@@ -6,7 +6,7 @@ use crate::data::{self, GameLibrary};
 use crate::scraper::dlsite::{GameMetadata, RelatedSite, SearchResult};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    ActiveTheme, Icon, StyledExt, WindowExt,
+    ActiveTheme, Icon, Sizable as _, StyledExt, WindowExt,
     button::{Button, ButtonVariants as _},
     dialog::DialogClose,
     h_flex,
@@ -113,6 +113,8 @@ pub struct AddGameView {
     searched: bool,
     picked: Option<SearchResult>,
     meta: Option<GameMetadata>,
+    /// Chosen game folder (host path).
+    folder: Option<String>,
     selected_bg: usize,
     _subscriptions: Vec<Subscription>,
 }
@@ -134,9 +136,36 @@ impl AddGameView {
             searched: false,
             picked: None,
             meta: None,
+            folder: None,
             selected_bg: 0,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// Let the user pick the game folder (the executable is auto-detected on
+    /// add and can be changed afterwards).
+    fn browse_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Select game folder".into()),
+        });
+        let handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = receiver.await else {
+                return;
+            };
+            let Some(dir) = paths.first() else { return };
+            let dir = dir.to_string_lossy().to_string();
+            let _ = cx.update_window(handle, move |_, _, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    this.folder = Some(dir);
+                    cx.notify();
+                });
+            });
+        })
+        .detach();
     }
 
     /// Mock search: filter candidates by keyword; an embedded RJ/RE/VJ id
@@ -171,6 +200,13 @@ impl AddGameView {
         let mut game = data::game_from_dlsite(&picked.id, meta, None);
         // The chosen background drives the placeholder poster color.
         game.poster = data::hue(BACKGROUNDS[self.selected_bg].1);
+        // Folder chosen on the Review step; auto-detect its executable.
+        game.dir_path = self.folder.clone().unwrap_or_default();
+        game.exe_path = self
+            .folder
+            .as_deref()
+            .map(|dir| crate::exe::find_best_exe(std::path::Path::new(dir)).unwrap_or_default())
+            .unwrap_or_default();
         let name = game.title.clone();
         // Persist to SQLite before adding to the in-memory cache so the game
         // survives a restart (mirrors the batch-add flow).
@@ -345,6 +381,43 @@ impl AddGameView {
                             .unwrap_or_default(),
                         cx,
                     )),
+            )
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child("Game folder"),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .items_center()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_sm()
+                                    .child(
+                                        self.folder
+                                            .clone()
+                                            .unwrap_or_else(|| "No folder selected".to_string()),
+                                    ),
+                            )
+                            .child(
+                                Button::new("browse-folder")
+                                    .small()
+                                    .outline()
+                                    .icon(IconName::FolderOpen)
+                                    .label("Browse…")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.browse_folder(window, cx)
+                                    })),
+                            ),
+                    ),
             )
             .child(tags)
             .child(

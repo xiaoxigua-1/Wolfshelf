@@ -7,12 +7,13 @@ use std::error::Error as _;
 use crate::data::{self, Game, PlayStatus};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    ActiveTheme, Icon, Sizable as _, StyledExt,
+    ActiveTheme, Icon, IndexPath, Sizable as _, StyledExt,
     button::{Button, ButtonVariants as _},
     group_box::GroupBox,
     h_flex,
     input::{Input, InputEvent, InputState},
     dialog::DialogButtonProps,
+    select::{Select, SelectState},
     WindowExt as _,
     menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
     resizable::{h_resizable, resizable_panel},
@@ -125,6 +126,71 @@ impl LibraryView {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Persist a game's chosen executable (memory + DB).
+    fn set_game_exe(&mut self, id: String, exe_path: String, cx: &mut Context<Self>) {
+        data::GameLibrary::set_exe(cx, &id, &exe_path);
+        let pool = cx.global::<crate::db::Database>().0.clone();
+        cx.background_spawn(async move {
+            let _ = crate::runtime::block_on(crate::db::set_game_exe(&pool, &id, &exe_path));
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Dialog to change which executable is launched for a game.
+    fn prompt_set_exe(&mut self, game_id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(game) = data::GameLibrary::game(cx, &game_id) else {
+            return;
+        };
+        let dir = game.dir_path.clone();
+        let current = game.exe_path.clone();
+        let mut options = vec!["Auto-detect".to_string()];
+        options.extend(crate::exe::list_exes(std::path::Path::new(&dir)));
+        let selected = if current.is_empty() {
+            Some(IndexPath::default())
+        } else {
+            options
+                .iter()
+                .position(|o| o == &current)
+                .map(IndexPath::new)
+        };
+        let select = cx.new(|cx| SelectState::new(options, selected, window, cx));
+        let weak = cx.entity().downgrade();
+        let select_for_build = select.clone();
+        let gid = game_id.clone();
+        let dir_for_ok = dir.clone();
+        window.open_dialog(cx, move |dialog, _, _| {
+            dialog
+                .title("Set executable")
+                .width(px(480.0))
+                .child(Select::new(&select_for_build))
+                .button_props(
+                    DialogButtonProps::default()
+                        .ok_text("Save")
+                        .show_cancel(true),
+                )
+                .on_ok({
+                    let select = select.clone();
+                    let weak = weak.clone();
+                    let gid = gid.clone();
+                    let dir = dir_for_ok.clone();
+                    move |_, _, cx| {
+                        let choice = select.read(cx).selected_value().cloned().unwrap_or_default();
+                        let exe = if choice.is_empty() || choice == "Auto-detect" {
+                            crate::exe::find_best_exe(std::path::Path::new(&dir))
+                                .unwrap_or_default()
+                        } else {
+                            choice
+                        };
+                        if let Some(view) = weak.upgrade() {
+                            view.update(cx, |v, cx| v.set_game_exe(gid.clone(), exe.clone(), cx));
+                        }
+                        true
+                    }
+                })
+        });
     }
 
     /// Start a game: launch its docker runner through the Wolf API. Play-session
@@ -654,6 +720,16 @@ impl LibraryView {
         let gid_refresh = game_id.clone();
         menu = menu.item(PopupMenuItem::new("Refresh metadata").on_click(move |_, window, cx| {
             crate::app::refresh_game_metadata(gid_refresh.clone(), window, cx);
+        }));
+
+        // Change which executable is launched for this game.
+        let this_exe = this.clone();
+        let gid_exe = game_id.clone();
+        menu = menu.item(PopupMenuItem::new("Set executable…").on_click(move |_, window, cx| {
+            if let Some(view) = this_exe.upgrade() {
+                let gid = gid_exe.clone();
+                view.update(cx, |v, cx| v.prompt_set_exe(gid, window, cx));
+            }
         }));
 
         // Delete.
@@ -1351,6 +1427,15 @@ impl LibraryView {
             .child(Self::info_row("Developer", game.developer.clone(), cx))
             .child(Self::info_row("Release date", game.release_date.clone(), cx))
             .child(Self::info_row("Source", game.source.clone(), cx))
+            .child(Self::info_row(
+                "Executable",
+                if game.exe_path.trim().is_empty() {
+                    "Auto-detect".to_string()
+                } else {
+                    game.exe_path.clone()
+                },
+                cx,
+            ))
             .child(Self::info_row("Status", game.status.to_string(), cx))
             .child(Self::info_row(
                 "Playtime",

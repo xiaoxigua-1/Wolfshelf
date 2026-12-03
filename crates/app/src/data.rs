@@ -50,6 +50,8 @@ pub struct Game {
     pub poster: Hsla,
     /// Game folder / exe location (vnite dirPath).
     pub dir_path: String,
+    /// Chosen executable, relative to `dir_path`; empty = auto-detect.
+    pub exe_path: String,
     /// Scraper provider label this entry came from ("DLsite", "Steam", …).
     pub source: String,
     /// Local cached cover image path; empty = no image (placeholder shown).
@@ -139,6 +141,15 @@ impl GameLibrary {
         cx.refresh_windows();
     }
 
+    /// Update a game's chosen executable in memory (DB write is separate).
+    pub fn set_exe(cx: &mut gpui_kit::App, id: &str, exe_path: &str) {
+        let store = cx.global_mut::<Self>();
+        if let Some(game) = store.games.iter_mut().find(|g| g.id == id) {
+            game.exe_path = exe_path.to_string();
+        }
+        cx.refresh_windows();
+    }
+
     /// Add a game to a collection in memory.
     pub fn add_membership(cx: &mut gpui_kit::App, game_id: &str, collection_id: &str) {
         cx.global_mut::<Self>()
@@ -223,6 +234,7 @@ pub fn game_from_dlsite(
         description,
         poster: hue_from_id(id),
         dir_path: String::new(),
+        exe_path: String::new(),
         source: "DLsite".to_string(),
         cover_path: String::new(),
     }
@@ -244,6 +256,7 @@ pub fn local_game(id: String, title: String) -> Game {
         tags: vec!["Local".to_string()],
         description: String::new(),
         dir_path: String::new(),
+        exe_path: String::new(),
         source: "Local".to_string(),
         cover_path: String::new(),
     }
