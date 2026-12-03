@@ -4,8 +4,6 @@
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
-use std::error::Error as _;
-
 use crate::models::*;
 
 /// Errors returned by the Wolf client.

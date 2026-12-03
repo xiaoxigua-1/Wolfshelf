@@ -53,8 +53,12 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
     };
 
     let mut builder = ClientBuilder::new(api_base(settings));
-    if let Some(socket) = resolve_socket(settings) {
-        builder = builder.unix_socket(socket);
+    match resolve_socket(settings) {
+        Some(socket) => {
+            eprintln!("[wolf] using unix socket {}", socket.display());
+            builder = builder.unix_socket(socket);
+        }
+        None => eprintln!("[wolf] using http {}", api_base(settings)),
     }
     let client = builder.build()?;
 
