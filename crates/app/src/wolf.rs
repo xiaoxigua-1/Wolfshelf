@@ -117,7 +117,10 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
         profile_id: profile_id.clone(),
         name: game.title.clone(),
         icon_png_path: None,
-        multi_user: false,
+        // multi_user lets a reconnected Moonlight session re-join a lobby whose
+        // original (now-disconnected) session is still recorded in
+        // `connected_sessions`; otherwise Wolf rejects it with "Lobby is full".
+        multi_user: true,
         pin: None,
         stop_when_everyone_leaves: false,
         video_settings: VideoSettings {
