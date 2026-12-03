@@ -5,7 +5,8 @@
 //! switches the stream producer to the game. The API itself lives in the
 //! `wolf-api` crate.
 
-use std::path::PathBuf;
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
 
 use wolf_api::{
     AudioSettings, ClientBuilder, CreateLobbyRequest, JoinLobbyEvent, Runner, StopLobbyEvent,
@@ -86,19 +87,21 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
         .unwrap_or_else(|| "/dev/dri/renderD128".to_string());
 
     let runner_name = format!("wolfshelf-{}", sanitize(&game.id));
+    let container_dir = format!("/games/{}", sanitize(&game.id));
     let mut mounts = Vec::new();
-    if !game.dir_path.trim().is_empty() {
-        mounts.push(format!(
-            "{}:/games/{}:rw",
-            game.dir_path.trim(),
-            sanitize(&game.id)
-        ));
+    let mut env = Vec::new();
+    if let Some((host_dir, exe)) = resolve_game_launch_target(game) {
+        mounts.push(format!("{}:{container_dir}:rw", host_dir.display()));
+        if let Some(exe) = exe {
+            let exe = exe.to_string_lossy().replace('\\', "/");
+            env.push(format!("TARGET_EXE={container_dir}/{exe}"));
+        }
     }
     let runner = Runner::Docker {
         name: runner_name.clone(),
         image: image.to_string(),
         mounts,
-        env: Vec::new(),
+        env,
         devices: Vec::new(),
         ports: Vec::new(),
         base_create_json: None,
@@ -211,4 +214,75 @@ fn sanitize(id: &str) -> String {
             }
         })
         .collect()
+}
+
+/// Resolve what to mount and which executable to launch for a game.
+///
+/// Returns `(host_dir, exe_relative)` where `host_dir` is mounted at
+/// `/games/<id>` and `exe_relative` (if any) becomes `TARGET_EXE`. `dir_path`
+/// is usually the game folder; if it points directly at an `.exe` its parent
+/// is mounted instead.
+fn resolve_game_launch_target(game: &Game) -> Option<(PathBuf, Option<PathBuf>)> {
+    let raw = game.dir_path.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let path = Path::new(raw);
+    if !path.exists() {
+        eprintln!("[wolf] game path does not exist: {raw}");
+        return None;
+    }
+    if path.is_file() {
+        let host_dir = path.parent().map(Path::to_path_buf).unwrap_or_else(|| path.to_path_buf());
+        let exe = path.file_name().map(PathBuf::from);
+        return Some((host_dir, exe));
+    }
+    Some((path.to_path_buf(), find_exe(path)))
+}
+
+/// Breadth-first search for a plausible game executable, preferring shallow
+/// files and skipping common helper executables.
+fn find_exe(root: &Path) -> Option<PathBuf> {
+    let mut queue: VecDeque<(PathBuf, usize)> = VecDeque::from([(root.to_path_buf(), 0)]);
+    while let Some((dir, depth)) = queue.pop_front() {
+        if depth > 5 {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut subdirs = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                subdirs.push(path);
+            } else if is_exe(&path) && !is_ignored_exe(&path) {
+                return path.strip_prefix(root).ok().map(Path::to_path_buf);
+            }
+        }
+        for subdir in subdirs {
+            queue.push_back((subdir, depth + 1));
+        }
+    }
+    None
+}
+
+fn is_exe(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+}
+
+fn is_ignored_exe(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    [
+        "unins", "uninstall", "setup", "install", "config", "dxsetup", "vcredist", "crash",
+        "updater", "update",
+    ]
+    .iter()
+    .any(|needle| name.contains(needle))
 }
