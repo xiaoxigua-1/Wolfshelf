@@ -115,6 +115,8 @@ pub struct AddGameView {
     meta: Option<GameMetadata>,
     /// Chosen game folder (host path).
     folder: Option<String>,
+    /// Detected/chosen executable, relative to `folder`.
+    exe_path: String,
     selected_bg: usize,
     _subscriptions: Vec<Subscription>,
 }
@@ -137,6 +139,7 @@ impl AddGameView {
             picked: None,
             meta: None,
             folder: None,
+            exe_path: String::new(),
             selected_bg: 0,
             _subscriptions: subscriptions,
         }
@@ -158,9 +161,42 @@ impl AddGameView {
             };
             let Some(dir) = paths.first() else { return };
             let dir = dir.to_string_lossy().to_string();
+            let scan = dir.clone();
+            let exe = cx
+                .background_spawn(async move {
+                    crate::exe::find_best_exe(std::path::Path::new(&scan)).unwrap_or_default()
+                })
+                .await;
             let _ = cx.update_window(handle, move |_, _, cx| {
                 let _ = this.update(cx, |this, cx| {
                     this.folder = Some(dir);
+                    this.exe_path = exe;
+                    cx.notify();
+                });
+            });
+        })
+        .detach();
+    }
+
+    /// Open a file picker to override the executable for the chosen folder.
+    fn pick_exe(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(folder) = self.folder.clone() else { return };
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Select game executable".into()),
+        });
+        let handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = receiver.await else {
+                return;
+            };
+            let Some(path) = paths.first() else { return };
+            let rel = crate::exe::relative_to_dir(std::path::Path::new(&folder), path);
+            let _ = cx.update_window(handle, move |_, _, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    this.exe_path = rel;
                     cx.notify();
                 });
             });
@@ -200,13 +236,10 @@ impl AddGameView {
         let mut game = data::game_from_dlsite(&picked.id, meta, None);
         // The chosen background drives the placeholder poster color.
         game.poster = data::hue(BACKGROUNDS[self.selected_bg].1);
-        // Folder chosen on the Review step; auto-detect its executable.
+        // Folder chosen on the Review step; the executable is auto-detected
+        // (shown inline) and can be overridden by clicking it.
         game.dir_path = self.folder.clone().unwrap_or_default();
-        game.exe_path = self
-            .folder
-            .as_deref()
-            .map(|dir| crate::exe::find_best_exe(std::path::Path::new(dir)).unwrap_or_default())
-            .unwrap_or_default();
+        game.exe_path = self.exe_path.clone();
         let name = game.title.clone();
         // Persist to SQLite before adding to the in-memory cache so the game
         // survives a restart (mirrors the batch-add flow).
@@ -417,6 +450,40 @@ impl AddGameView {
                                         this.browse_folder(window, cx)
                                     })),
                             ),
+                    ),
+            )
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child("Executable"),
+                    )
+                    .child(
+                        div()
+                            .id("pick-exe")
+                            .px_2()
+                            .py_1()
+                            .rounded(px(6.0))
+                            .border_1()
+                            .border_color(cx.theme().border)
+                            .text_sm()
+                            .truncate()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(cx.theme().secondary))
+                            .when(self.exe_path.is_empty(), |s| {
+                                s.text_color(cx.theme().muted_foreground)
+                            })
+                            .child(if self.exe_path.is_empty() {
+                                "Choose exe…".to_string()
+                            } else {
+                                self.exe_path.clone()
+                            })
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.pick_exe(window, cx)
+                            })),
                     ),
             )
             .child(tags)

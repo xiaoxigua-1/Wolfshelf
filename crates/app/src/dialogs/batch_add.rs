@@ -43,6 +43,8 @@ struct BatchRow {
     data_id: String,
     /// The game folder / exe location (vnite BatchGameInfo.dirPath).
     dir_path: String,
+    /// Detected/chosen executable, relative to `dir_path`.
+    exe_path: String,
     source: Entity<SelectState<Vec<String>>>,
     name: Entity<InputState>,
     id: Entity<InputState>,
@@ -70,6 +72,18 @@ impl BatchAddView {
                         std::path::Path::new(&root),
                         &crate::scanner::ScanOptions::default(),
                     )
+                    .map(|folders| {
+                        folders
+                            .into_iter()
+                            .map(|folder| {
+                                let exe = crate::exe::find_best_exe(std::path::Path::new(
+                                    &folder.dir_path,
+                                ))
+                                .unwrap_or_default();
+                                (folder, exe)
+                            })
+                            .collect::<Vec<_>>()
+                    })
                 })
                 .await;
             let _ = cx.update_window(handle, move |_, window, cx| {
@@ -98,7 +112,7 @@ impl BatchAddView {
     /// game is already in the library start as Existed (vnite dedup by path).
     fn build_rows(
         &mut self,
-        folders: Vec<crate::scanner::ScannedFolder>,
+        folders: Vec<(crate::scanner::ScannedFolder, String)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -111,7 +125,7 @@ impl BatchAddView {
         self.rows = folders
             .into_iter()
             .enumerate()
-            .map(|(ix, folder)| {
+            .map(|(ix, (folder, exe_path))| {
                 let id_init = crate::scraper::dlsite::extract_ids(&folder.dir_path)
                     .into_iter()
                     .next()
@@ -136,6 +150,7 @@ impl BatchAddView {
                 BatchRow {
                     data_id: format!("row-{ix}"),
                     dir_path: folder.dir_path,
+                    exe_path,
                     source,
                     name,
                     id,
@@ -168,6 +183,7 @@ impl BatchAddView {
         let name = row.name.read(cx).value().to_string();
         let id = row.id.read(cx).value().trim().to_uppercase();
         let dir_path = row.dir_path.clone();
+        let exe_path = row.exe_path.clone();
         let query = if id.is_empty() {
             name.clone()
         } else {
@@ -189,10 +205,6 @@ impl BatchAddView {
             let outcome = cx
                 .background_spawn(async move {
                     crate::runtime::block_on(async {
-                        // Auto-detect the executable; the user can change it later.
-                        let exe_path =
-                            crate::exe::find_best_exe(std::path::Path::new(&dir_path))
-                                .unwrap_or_default();
                         match crate::scraper::fetch_metadata(&source, &query, token.clone()).await {
                             Ok(Some(meta)) => {
                                 let mut game = data::game_from_dlsite(&game_id, &meta, None);
@@ -265,6 +277,35 @@ impl BatchAddView {
         }
     }
 
+    /// Open a file picker to override the executable for one row.
+    fn pick_exe(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = self.rows.get(ix) else { return };
+        let dir = row.dir_path.clone();
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Select game executable".into()),
+        });
+        let handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = receiver.await else {
+                return;
+            };
+            let Some(path) = paths.first() else { return };
+            let rel = crate::exe::relative_to_dir(std::path::Path::new(&dir), path);
+            let _ = cx.update_window(handle, move |_, _, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    if let Some(row) = this.rows.get_mut(ix) {
+                        row.exe_path = rel;
+                        cx.notify();
+                    }
+                });
+            });
+        })
+        .detach();
+    }
+
     fn pending_count(&self) -> usize {
         self.rows
             .iter()
@@ -309,6 +350,7 @@ fn status_pill(status: RowStatus, cx: &App) -> Div {
 /// Column flex weights (vnite: source 1/6, name 1/3, id 1/6, status 1/6, actions 1/6).
 const W_SOURCE: f32 = 1.0;
 const W_NAME: f32 = 2.0;
+const W_EXE: f32 = 1.4;
 const W_ID: f32 = 1.0;
 const W_STATUS: f32 = 1.0;
 const W_ACTIONS: f32 = 1.3;
@@ -356,6 +398,7 @@ impl Render for BatchAddView {
             .text_color(cx.theme().muted_foreground)
             .child(cell(W_SOURCE).child("Data source"))
             .child(cell(W_NAME).child("Name"))
+            .child(cell(W_EXE).child("Exe"))
             .child(cell(W_ID).child("ID"))
             .child(cell(W_STATUS).child("Status"))
             .child(cell(W_ACTIONS).child("Actions"));
@@ -414,6 +457,28 @@ impl Render for BatchAddView {
                                 ),
                         ),
                     )
+                    .child(cell(W_EXE).child(
+                        div()
+                            .id(SharedString::from(format!("exe-{ix}")))
+                            .px_1()
+                            .py_0p5()
+                            .rounded(px(4.0))
+                            .text_xs()
+                            .truncate()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(cx.theme().secondary))
+                            .when(row.exe_path.is_empty(), |s| {
+                                s.text_color(cx.theme().muted_foreground)
+                            })
+                            .child(if row.exe_path.is_empty() {
+                                "Choose exe…".to_string()
+                            } else {
+                                row.exe_path.clone()
+                            })
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.pick_exe(ix, window, cx)
+                            })),
+                    ))
                     .child(cell(W_ID).child(Input::new(&row.id).small().disabled(busy)))
                     .child(cell(W_STATUS).child(status_pill(status, cx)))
                     .child(

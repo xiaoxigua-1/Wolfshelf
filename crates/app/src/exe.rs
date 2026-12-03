@@ -44,6 +44,19 @@ pub fn find_best_exe(dir: &Path) -> Option<String> {
     list_exes(dir).into_iter().next()
 }
 
+/// Express a chosen executable relative to the game folder (forward slashes).
+/// Falls back to the bare file name when it lives outside the folder, because
+/// only `dir` is mounted into the runner container.
+pub fn relative_to_dir(dir: &Path, chosen: &Path) -> String {
+    match chosen.strip_prefix(dir) {
+        Ok(rel) => rel.to_string_lossy().replace('\\', "/"),
+        Err(_) => chosen
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default(),
+    }
+}
+
 fn is_exe(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
