@@ -1,0 +1,16 @@
+services:
+  wolf:
+    image: ghcr.io/games-on-whales/wolf:stable
+    environment:
+      WOLF_SOCKET_PATH: ${XDG_RUNTIME_DIR}/wolf/wolf.sock
+    volumes:
+      - ${XDG_RUNTIME_DIR}/wolf:${XDG_RUNTIME_DIR}/wolf:rw
+      - ./config/:/etc/wolf
+      - ${XDG_RUNTIME_DIR}/podman/podman.sock:/var/run/docker.sock:rw
+      - /dev/:/dev/:rw
+      - /run/udev:/run/udev:rw
+      - ./config/fake-proc-devices:/proc/devices:ro
+    group_add:
+      - keep-groups
+    network_mode: host
+    restart: unless-stopped

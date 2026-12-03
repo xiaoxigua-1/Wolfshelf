@@ -1,0 +1,1444 @@
+//! Library page: resizable game list + showcase poster wall + game detail.
+//! Mirrors vnite's Library layout (docs/vnite-ui-design.md §5).
+
+use std::collections::HashSet;
+
+use crate::data::{self, Game, PlayStatus};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{
+    ActiveTheme, Icon, Sizable as _, StyledExt,
+    button::{Button, ButtonVariants as _},
+    group_box::GroupBox,
+    h_flex,
+    input::{Input, InputEvent, InputState},
+    dialog::DialogButtonProps,
+    WindowExt as _,
+    menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
+    resizable::{h_resizable, resizable_panel},
+    tab::{Tab, TabBar},
+    tooltip::Tooltip,
+    v_flex,
+};
+use gpui_kit::{prelude::FluentBuilder as _, *};
+
+#[derive(Clone, Copy, PartialEq, Eq, strum::Display, strum::IntoStaticStr)]
+pub enum SortBy {
+    Name,
+    Playtime,
+    #[strum(serialize = "Last played")]
+    LastPlayed,
+    Score,
+}
+
+/// Drag payload carrying a game id from a list row / poster to a collection
+/// header (drag & drop onto a collection to add it).
+#[derive(Clone)]
+struct GameDrag(String);
+
+/// Minimal drag preview: the game's cover thumbnail.
+struct GameDragPreview {
+    title: String,
+}
+
+impl Render for GameDragPreview {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px_2()
+            .py_1()
+            .rounded(px(6.0))
+            .bg(gpui_kit::hsla(223.0 / 360.0, 0.5, 0.4, 0.95))
+            .text_xs()
+            .text_color(gpui_kit::hsla(0.0, 0.0, 1.0, 1.0))
+            .child(self.title.clone())
+    }
+}
+
+/// A flat entry in the library list: a collapsible group header or a game row.
+enum ListEntry {
+    Header {
+        key: String,
+        label: String,
+        count: usize,
+        collapsed: bool,
+        /// `Some(id)` when this header is a user-defined collection (enables
+        /// rename/delete context menu + drop target); `None` otherwise.
+        collection_id: Option<String>,
+    },
+    Row(Game),
+}
+
+pub struct LibraryView {
+    pub search: Entity<InputState>,
+    pub query: String,
+    pub filter: Option<PlayStatus>,
+    pub sort: SortBy,
+    pub selected: Option<String>,
+    pub detail_tab: usize,
+    pub running: HashSet<String>,
+    collapsed: HashSet<String>,
+    showcase_scroll: ScrollHandle,
+    list_scroll: ScrollHandle,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl LibraryView {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search games…"));
+        let mut subscriptions = Vec::new();
+        subscriptions.push(cx.subscribe(&search, |this, state, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.query = state.read(cx).value().to_string();
+                cx.notify();
+            }
+        }));
+        Self {
+            search,
+            query: String::new(),
+            filter: None,
+            sort: SortBy::Name,
+            selected: None,
+            detail_tab: 0,
+            running: HashSet::new(),
+            collapsed: HashSet::new(),
+            showcase_scroll: ScrollHandle::new(),
+            list_scroll: ScrollHandle::new(),
+            _subscriptions: subscriptions,
+        }
+    }
+
+    pub fn go_home(&mut self, cx: &mut Context<Self>) {
+        self.selected = None;
+        cx.notify();
+    }
+
+    /// Status auto-update interface. Status is derived from play events rather
+    /// than changed by hand, so this is the single place that writes it
+    /// (memory + DB). Call it from the play lifecycle hooks below.
+    fn update_game_status(&mut self, id: &str, status: PlayStatus, cx: &mut Context<Self>) {
+        data::GameLibrary::set_status(cx, id, status);
+        let pool = cx.global::<crate::db::Database>().0.clone();
+        let id = id.to_string();
+        let label = status.to_string();
+        cx.background_spawn(async move {
+            let _ = crate::scraper::dlsite::block_on(crate::db::set_game_status(&pool, &id, &label));
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Start a game. Stub — play-session recording is intentionally not
+    /// implemented yet. TODO: call `db::start_session` and track the start time.
+    fn start_game(&mut self, id: String, cx: &mut Context<Self>) {
+        self.running.insert(id.clone());
+        // Auto status: a running game is "Playing".
+        self.update_game_status(&id, PlayStatus::Playing, cx);
+    }
+
+    /// Stop a game. Stub — TODO: call `db::end_session` with the elapsed
+    /// duration and roll the playtime into the game total.
+    fn stop_game(&mut self, id: String, cx: &mut Context<Self>) {
+        self.running.remove(&id);
+        // Not running: no status (more statuses will come later).
+        self.update_game_status(&id, PlayStatus::Unplayed, cx);
+    }
+
+    pub fn set_filter(&mut self, filter: Option<PlayStatus>, cx: &mut Context<Self>) {
+        self.filter = filter;
+        cx.notify();
+    }
+
+    pub fn set_sort(&mut self, sort: SortBy, cx: &mut Context<Self>) {
+        self.sort = sort;
+        cx.notify();
+    }
+
+    fn toggle_group(&mut self, key: String, cx: &mut Context<Self>) {
+        if !self.collapsed.remove(&key) {
+            self.collapsed.insert(key);
+        }
+        cx.notify();
+    }
+
+    fn select_game(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.selected = Some(id.to_string());
+        self.detail_tab = 0;
+        cx.notify();
+    }
+
+    /// Add a game to a collection (memory + DB).
+    fn add_game_to_collection(
+        &mut self,
+        game_id: String,
+        collection_id: String,
+        cx: &mut Context<Self>,
+    ) {
+        data::GameLibrary::add_membership(cx, &game_id, &collection_id);
+        let pool = cx.global::<crate::db::Database>().0.clone();
+        cx.background_spawn(async move {
+            let _ = crate::scraper::dlsite::block_on(crate::db::add_game_to_collection(
+                &pool,
+                &game_id,
+                &collection_id,
+            ));
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Remove a game from a collection (memory + DB).
+    fn remove_game_from_collection(
+        &mut self,
+        game_id: String,
+        collection_id: String,
+        cx: &mut Context<Self>,
+    ) {
+        data::GameLibrary::remove_membership(cx, &game_id, &collection_id);
+        let pool = cx.global::<crate::db::Database>().0.clone();
+        cx.background_spawn(async move {
+            let _ = crate::scraper::dlsite::block_on(crate::db::remove_game_from_collection(
+                &pool,
+                &game_id,
+                &collection_id,
+            ));
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Create a collection, optionally adding a game to it right away.
+    fn create_collection(
+        &mut self,
+        name: String,
+        add_game: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let pool = cx.global::<crate::db::Database>().0.clone();
+        let game = add_game.clone();
+        cx.spawn(async move |this, cx| {
+            let created = cx
+                .background_spawn(async move {
+                    crate::scraper::dlsite::block_on(crate::db::create_collection(&pool, &name))
+                        .ok()
+                        .map(|c| (c.id, c.name, c.sort))
+                })
+                .await;
+            let Some((id, name, sort)) = created else { return };
+            let _ = this.update(cx, |this, cx| {
+                data::GameLibrary::add_collection(
+                    cx,
+                    data::Collection { id: id.clone(), name, sort },
+                );
+                if let Some(game_id) = game {
+                    this.add_game_to_collection(game_id, id, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Rename a collection (memory + DB).
+    fn rename_collection(&mut self, id: String, name: String, cx: &mut Context<Self>) {
+        data::GameLibrary::rename_collection(cx, &id, &name);
+        let pool = cx.global::<crate::db::Database>().0.clone();
+        cx.background_spawn(async move {
+            let _ = crate::scraper::dlsite::block_on(crate::db::rename_collection(&pool, &id, &name));
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Delete a collection and its memberships (memory + DB).
+    fn delete_collection(&mut self, id: String, cx: &mut Context<Self>) {
+        data::GameLibrary::remove_collection(cx, &id);
+        let pool = cx.global::<crate::db::Database>().0.clone();
+        cx.background_spawn(async move {
+            let _ = crate::scraper::dlsite::block_on(crate::db::delete_collection(&pool, &id));
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn visible_games(&self, cx: &App) -> Vec<Game> {
+        let q = self.query.trim().to_lowercase();
+        let mut games: Vec<Game> = cx
+            .global::<data::GameLibrary>()
+            .games
+            .clone()
+            .into_iter()
+            .filter(|g| {
+                (q.is_empty()
+                    || g.title.to_lowercase().contains(&q)
+                    || g.original_name.to_lowercase().contains(&q))
+                    && self.filter.is_none_or(|s| g.status == s)
+            })
+            .collect();
+        match self.sort {
+            SortBy::Name => games.sort_by(|a, b| a.title.cmp(&b.title)),
+            SortBy::Playtime => games.sort_by(|a, b| b.playtime_hours.total_cmp(&a.playtime_hours)),
+            SortBy::LastPlayed => games.sort_by(|a, b| b.last_played.cmp(&a.last_played)),
+            SortBy::Score => games.sort_by(|a, b| b.score.cmp(&a.score)),
+        }
+        games
+    }
+
+    fn section_header(&self, label: impl Into<SharedString>, count: usize, cx: &App) -> Div {
+        let label: SharedString = label.into();
+        h_flex()
+            .items_center()
+            .gap_3()
+            .child(div().text_sm().font_semibold().child(label))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(format!("{count}")),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .border_t_1()
+                    .border_dashed()
+                    .border_color(cx.theme().border),
+            )
+    }
+
+    fn poster(&self, game: &Game, big: bool, cx: &mut Context<Self>) -> Div {
+        let id = game.id.clone();
+        let menu_id = id.clone();
+        let menu_game = game.clone();
+        let menu_running = self.running.contains(&id);
+        let menu_weak = cx.entity().downgrade();
+        let initials: String = game
+            .title
+            .split_whitespace()
+            .take(2)
+            .filter_map(|w| w.chars().next())
+            .collect();
+        let width = if big { px(333.0) } else { px(148.0) };
+        // Render the cached cover image when available; otherwise a placeholder.
+        let art: AnyElement = if let Some(path) = Self::cover_path_for(game) {
+            img(path)
+                .w_full()
+                .h_full()
+                .object_fit(ObjectFit::Cover)
+                .rounded(px(10.0))
+                .into_any_element()
+        } else {
+            div()
+                .w_full()
+                .h_full()
+                .rounded(px(10.0))
+                .bg(game.poster)
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_2xl()
+                .font_bold()
+                .text_color(hsla(0.0, 0.0, 1.0, 0.75))
+                .child(initials)
+                .into_any_element()
+        };
+        v_flex()
+            .gap_1()
+            .w(width)
+            .flex_shrink_0()
+            .child(
+                div()
+                    .id(SharedString::from(format!("poster-{id}")))
+                    .group("poster")
+                    .w(width)
+                    .h(px(222.0))
+                    .rounded(px(10.0))
+                    .overflow_hidden()
+                    .border_2()
+                    .border_color(gpui_kit::transparent_black())
+                    .hover(|s| s.border_color(cx.theme().primary))
+                    .cursor_pointer()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(art)
+                    .on_click(cx.listener(move |this, _, _, cx| this.select_game(&id, cx)))
+                    .context_menu(move |menu, window, cx| {
+                        let collections: Vec<(String, String)> = cx
+                            .global::<data::GameLibrary>()
+                            .collections
+                            .iter()
+                            .map(|c| (c.id.clone(), c.name.clone()))
+                            .collect();
+                        let membership = cx
+                            .global::<data::GameLibrary>()
+                            .membership
+                            .get(&menu_id)
+                            .cloned()
+                            .unwrap_or_default();
+                        Self::game_menu(
+                            menu,
+                            window,
+                            cx,
+                            &menu_game,
+                            menu_running,
+                            &collections,
+                            &membership,
+                            &menu_weak,
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .text_xs()
+                    .font_medium()
+                    .truncate()
+                    .child(game.title.clone()),
+            )
+    }
+
+    fn render_showcase(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let games = self.visible_games(cx);
+
+        let content: AnyElement = if games.is_empty() {
+            v_flex()
+                .items_center()
+                .justify_center()
+                .py_16()
+                .gap_2()
+                .child(Icon::new(IconName::Gamepad2).size(px(48.0)).opacity(0.4))
+                .child(div().text_base().font_semibold().child("No games yet"))
+                .child(
+                    div()
+                        .text_xs()
+                        .opacity(0.6)
+                        .child("Add games from the + menu to build your library."),
+                )
+                .into_any_element()
+        } else {
+            // Steam-style wall: one section per collection (its games laid out
+            // directly beneath the collection name), with the "Uncategorized"
+            // games in a trailing section at the very bottom. Empty collections
+            // are skipped here (they still show in the sidebar as drop targets).
+            let groups = self.collection_groups(&games, cx);
+            let mut content = v_flex().gap_6();
+            for (_key, label, members) in groups {
+                if members.is_empty() {
+                    continue;
+                }
+                let count = members.len();
+                let mut grid = div().flex().flex_wrap().gap_x(px(24.0)).gap_y(px(40.0));
+                for game in &members {
+                    grid = grid.child(self.poster(game, false, cx));
+                }
+                content = content
+                    .child(self.section_header(label, count, cx))
+                    .child(grid);
+            }
+            content.into_any_element()
+        };
+
+        div()
+            .id("showcase")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.showcase_scroll)
+            .child(v_flex().p_5().child(content))
+    }
+
+    /// Group games into user collections (accordion groups), with a trailing
+    /// "Uncategorized" bucket for games that belong to no collection.
+    fn collection_groups(&self, games: &[Game], cx: &App) -> Vec<(String, String, Vec<Game>)> {
+        let store = cx.global::<data::GameLibrary>();
+        let mut groups: Vec<(String, String, Vec<Game>)> = Vec::new();
+        for col in &store.collections {
+            let members: Vec<Game> = games
+                .iter()
+                .filter(|g| {
+                    store
+                        .membership
+                        .get(&g.id)
+                        .is_some_and(|set| set.contains(&col.id))
+                })
+                .cloned()
+                .collect();
+            groups.push((format!("col:{}", col.id), col.name.clone(), members));
+        }
+        let other: Vec<Game> = games
+            .iter()
+            .filter(|g| {
+                store
+                    .membership
+                    .get(&g.id)
+                    .map(|set| set.is_empty())
+                    .unwrap_or(true)
+            })
+            .cloned()
+            .collect();
+        if !other.is_empty() {
+            groups.push((
+                "col:__other__".to_string(),
+                "Uncategorized".to_string(),
+                other,
+            ));
+        }
+        groups
+    }
+
+    /// Flat list of headers + visible rows (drives both rendering and scroll positioning).
+    fn list_layout(&self, cx: &App) -> Vec<ListEntry> {
+        let games = self.visible_games(cx);
+        let groups = self.collection_groups(&games, cx);
+        let mut entries = Vec::new();
+        for (key, label, members) in groups {
+            let collapsed = self.collapsed.contains(&key);
+            let collection_id = key.strip_prefix("col:").and_then(|rest| {
+                if rest == "__other__" {
+                    None
+                } else {
+                    Some(rest.to_string())
+                }
+            });
+            entries.push(ListEntry::Header {
+                key,
+                label,
+                count: members.len(),
+                collapsed,
+                collection_id,
+            });
+            if !collapsed {
+                for g in members {
+                    entries.push(ListEntry::Row(g));
+                }
+            }
+        }
+        entries
+    }
+
+    /// Child index of the selected game's row, for the PositionButton.
+    fn selected_row_index(&self, cx: &App) -> Option<usize> {
+        let sel = self.selected.as_deref()?;
+        self.list_layout(cx)
+            .iter()
+            .position(|e| matches!(e, ListEntry::Row(g) if g.id == sel))
+    }
+
+    /// Build the shared per-game context menu used by the list row, the poster
+    /// and the detail page's "⋮" button, so all three stay in sync (vnite
+    /// GameNavCM: Start/Stop → Collections → manage → separator → delete).
+    fn game_menu(
+        menu: PopupMenu,
+        window: &mut Window,
+        cx: &mut Context<PopupMenu>,
+        game: &Game,
+        running: bool,
+        collections: &[(String, String)],
+        membership: &std::collections::HashSet<String>,
+        this: &WeakEntity<Self>,
+    ) -> PopupMenu {
+        let game_id = game.id.clone();
+        let in_collections: Vec<String> = membership.iter().cloned().collect();
+
+        // Start / Stop game.
+        let this_start = this.clone();
+        let gid = game_id.clone();
+        let mut menu = menu.item(
+            PopupMenuItem::new(if running { "Stop game" } else { "Start game" }).on_click(
+                move |_, _, cx| {
+                    if let Some(view) = this_start.upgrade() {
+                        view.update(cx, |v, cx| {
+                            if running {
+                                v.stop_game(gid.clone(), cx);
+                            } else {
+                                v.start_game(gid.clone(), cx);
+                            }
+                        });
+                    }
+                },
+            ),
+        );
+
+        // Add to collection (only collections the game is not already in).
+        let this_add = this.clone();
+        let gid_add = game_id.clone();
+        let add_list: Vec<(String, String)> = collections
+            .iter()
+            .filter(|(id, _)| !membership.contains(id))
+            .cloned()
+            .collect();
+        let add_has_items = !add_list.is_empty();
+        menu = menu.submenu("Add to collection", window, cx, move |menu, window, cx| {
+            let mut menu = menu;
+            for (cid, name) in add_list.iter().cloned() {
+                let this = this_add.clone();
+                let gid = gid_add.clone();
+                menu = menu.item(PopupMenuItem::new(name).on_click(move |_, _, cx| {
+                    if let Some(view) = this.upgrade() {
+                        view.update(cx, |v, cx| {
+                            v.add_game_to_collection(gid.clone(), cid.clone(), cx);
+                        });
+                    }
+                }));
+            }
+            if add_has_items {
+                menu = menu.separator();
+            }
+            // "New collection…" creates one and adds this game to it.
+            let this_new = this_add.clone();
+            let gid_new = gid_add.clone();
+            menu.item(PopupMenuItem::new("New collection…").on_click(move |_, window, cx| {
+                if let Some(view) = this_new.upgrade() {
+                    let gid = gid_new.clone();
+                    view.update(cx, |v, cx| v.prompt_new_collection(Some(gid), window, cx));
+                }
+            }))
+        });
+
+        // Remove from collection (only collections the game is in).
+        if !in_collections.is_empty() {
+            let this_rm = this.clone();
+            let gid_rm = game_id.clone();
+            let rm_list: Vec<(String, String)> = collections
+                .iter()
+                .filter(|(id, _)| membership.contains(id))
+                .cloned()
+                .collect();
+            menu = menu.submenu("Remove from collection", window, cx, move |menu, _, _| {
+                let mut menu = menu;
+                for (cid, name) in rm_list.iter().cloned() {
+                    let this = this_rm.clone();
+                    let gid = gid_rm.clone();
+                    menu = menu.item(PopupMenuItem::new(name).on_click(move |_, _, cx| {
+                        if let Some(view) = this.upgrade() {
+                            view.update(cx, |v, cx| {
+                                v.remove_game_from_collection(gid.clone(), cid.clone(), cx);
+                            });
+                        }
+                    }));
+                }
+                menu
+            });
+        }
+
+        menu = menu.separator();
+
+        // Refresh metadata.
+        let gid_refresh = game_id.clone();
+        menu = menu.item(PopupMenuItem::new("Refresh metadata").on_click(move |_, window, cx| {
+            crate::app::refresh_game_metadata(gid_refresh.clone(), window, cx);
+        }));
+
+        // Delete.
+        let title = game.title.clone();
+        let gid_del = game_id.clone();
+        menu.item(PopupMenuItem::new("Delete").on_click(move |_, window, cx| {
+            crate::app::confirm_delete_game(gid_del.clone(), title.clone(), window, cx);
+        }))
+    }
+
+    /// Open a small dialog to name a new collection; optionally add `add_game`
+    /// to it right away. Used by the context menus' "New collection…".
+    fn prompt_new_collection(
+        &mut self,
+        add_game: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Collection name"));
+        let weak = cx.entity().downgrade();
+        let add_game_for_ok = add_game.clone();
+        let input_for_build = input.clone();
+        window.open_dialog(cx, move |dialog, _, _| {
+            dialog
+                .title("New collection")
+                .width(px(360.0))
+                .child(Input::new(&input_for_build))
+                .button_props(
+                    DialogButtonProps::default()
+                        .ok_text("Create")
+                        .show_cancel(true),
+                )
+                .on_ok({
+                    let input = input.clone();
+                    let weak = weak.clone();
+                    let add_game = add_game_for_ok.clone();
+                    move |_, _, cx| {
+                        let name = input.read(cx).value().trim().to_string();
+                        if name.is_empty() {
+                            return false;
+                        }
+                        if let Some(view) = weak.upgrade() {
+                            view.update(cx, |v, cx| {
+                                v.create_collection(name.clone(), add_game.clone(), cx);
+                            });
+                        }
+                        true
+                    }
+                })
+        });
+    }
+
+    /// Rename dialog for an existing collection.
+    fn prompt_rename_collection(
+        &mut self,
+        id: String,
+        current: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let input =
+            cx.new(|cx| InputState::new(window, cx).default_value(current.clone()));
+        let weak = cx.entity().downgrade();
+        let input_for_build = input.clone();
+        let id_for_ok = id.clone();
+        window.open_dialog(cx, move |dialog, _, _| {
+            dialog
+                .title("Rename collection")
+                .width(px(360.0))
+                .child(Input::new(&input_for_build))
+                .button_props(
+                    DialogButtonProps::default()
+                        .ok_text("Rename")
+                        .show_cancel(true),
+                )
+                .on_ok({
+                    let input = input.clone();
+                    let weak = weak.clone();
+                    let id = id_for_ok.clone();
+                    move |_, _, cx| {
+                        let name = input.read(cx).value().trim().to_string();
+                        if name.is_empty() {
+                            return false;
+                        }
+                        if let Some(view) = weak.upgrade() {
+                            view.update(cx, |v, cx| {
+                                v.rename_collection(id.clone(), name.clone(), cx);
+                            });
+                        }
+                        true
+                    }
+                })
+        });
+    }
+
+    fn status_icon(status: PlayStatus) -> (IconName, Hsla) {
+        match status {
+            PlayStatus::Unplayed => (IconName::Circle, hsla(0.0, 0.0, 0.55, 1.0)),
+            PlayStatus::Playing => (IconName::CirclePlay, hsla(150.0 / 360.0, 0.6, 0.45, 1.0)),
+            PlayStatus::Partial => (IconName::CircleDot, hsla(200.0 / 360.0, 0.6, 0.55, 1.0)),
+            PlayStatus::Finished => (IconName::CircleCheck, hsla(223.0 / 360.0, 0.6, 0.6, 1.0)),
+            PlayStatus::Multiple => (IconName::Repeat, hsla(280.0 / 360.0, 0.5, 0.6, 1.0)),
+            PlayStatus::Shelved => (IconName::CirclePause, hsla(0.0, 0.0, 0.55, 1.0)),
+        }
+    }
+
+    fn render_list(&self, cx: &mut Context<Self>) -> Div {
+        let entries = self.list_layout(cx);
+        // Collections + per-game membership, for the shared context menu.
+        let collections: Vec<(String, String)> = cx
+            .global::<data::GameLibrary>()
+            .collections
+            .iter()
+            .map(|c| (c.id.clone(), c.name.clone()))
+            .collect();
+        let membership_all = cx.global::<data::GameLibrary>().membership.clone();
+        let mut list = div()
+            .id("library-list")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.list_scroll)
+            .p_2();
+
+        // Steam-style collection accordion: every collection is a collapsible
+        // group with its games listed directly beneath; status shows as an icon
+        // on the right of each row. Games in no collection fall into a trailing
+        // "Uncategorized" group. Header adds a "New" button for empty groups.
+        {
+            let this_weak = cx.entity().downgrade();
+            list = list.child(
+                h_flex()
+                    .items_center()
+                    .justify_between()
+                    .px_2()
+                    .pb_1()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(cx.theme().muted_foreground)
+                            .child("Collections"),
+                    )
+                    .child(
+                        div()
+                            .id("nav-new-collection")
+                            .px_2()
+                            .py_0p5()
+                            .rounded_full()
+                            .text_xs()
+                            .cursor_pointer()
+                            .text_color(cx.theme().muted_foreground)
+                            .hover(|s| s.text_color(cx.theme().primary))
+                            .child("+ New")
+                            .on_click(move |_, window, cx| {
+                                if let Some(view) = this_weak.upgrade() {
+                                    view.update(cx, |v, cx| {
+                                        v.prompt_new_collection(None, window, cx)
+                                    });
+                                }
+                            }),
+                    ),
+            );
+        }
+
+        for entry in entries {
+            match entry {
+                ListEntry::Header {
+                    key,
+                    label,
+                    count,
+                    collapsed,
+                    collection_id,
+                } => {
+                    let chevron = if collapsed {
+                        IconName::ChevronRight
+                    } else {
+                        IconName::ChevronDown
+                    };
+                    let mut header = div()
+                        .id(SharedString::from(format!("grp-{key}")))
+                        .h_flex()
+                        .gap_1()
+                        .items_center()
+                        .px_2()
+                        .py_1()
+                        .mt_1()
+                        .rounded(px(6.0))
+                        .cursor_pointer()
+                        .text_xs()
+                        .font_semibold()
+                        .text_color(cx.theme().muted_foreground)
+                        .hover(|s| s.text_color(cx.theme().foreground))
+                        .child(Icon::new(chevron).size(px(12.0)))
+                        .child(div().flex_1().min_w_0().truncate().child(label.clone()))
+                        .child(div().opacity(0.6).child(format!("{count}")))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.toggle_group(key.clone(), cx)
+                        }));
+
+                    // User-defined collections: rename/delete menu + drop target.
+                    if let Some(cid) = collection_id {
+                        // Drop a dragged game onto this collection header.
+                        let cid_drop = cid.clone();
+                        header = header
+                            .drag_over::<GameDrag>(move |style, _, _, _| {
+                                style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
+                            })
+                            .on_drop(cx.listener(move |this, drag: &GameDrag, _, cx| {
+                                this.add_game_to_collection(drag.0.clone(), cid_drop.clone(), cx);
+                            }));
+
+                        let this_weak = cx.entity().downgrade();
+                        let cid_menu = cid.clone();
+                        let label_for_rename = label.clone();
+                        let cid_rename = cid.clone();
+                        let el = header
+                            .context_menu(move |menu, window, cx| {
+                                let this_r = this_weak.clone();
+                                let cid_r = cid_rename.clone();
+                                let label_r = label_for_rename.clone();
+                                let this_d = this_weak.clone();
+                                let cid_d = cid_menu.clone();
+                                menu.item(
+                                    PopupMenuItem::new("Rename collection").on_click(
+                                        move |_, window, cx| {
+                                            if let Some(view) = this_r.upgrade() {
+                                                view.update(cx, |v, cx| {
+                                                    v.prompt_rename_collection(
+                                                        cid_r.clone(),
+                                                        label_r.clone(),
+                                                        window,
+                                                        cx,
+                                                    );
+                                                });
+                                            }
+                                        },
+                                    ),
+                                )
+                                .separator()
+                                .item(PopupMenuItem::new("Delete collection").on_click(
+                                    move |_, window, cx| {
+                                        let this = this_d.clone();
+                                        let cid = cid_d.clone();
+                                        window.open_alert_dialog(cx, move |alert, _, _| {
+                                            let this = this.clone();
+                                            let cid = cid.clone();
+                                            alert
+                                                .title("Delete this collection?")
+                                                .description(
+                                                    "Games stay in your library; only the collection is removed.",
+                                                )
+                                                .confirm()
+                                                .ok_text("Delete")
+                                                .on_ok(move |_, _, cx| {
+                                                    if let Some(view) = this.upgrade() {
+                                                        view.update(cx, |v, cx| {
+                                                            v.delete_collection(cid.clone(), cx)
+                                                        });
+                                                    }
+                                                    true
+                                                })
+                                        });
+                                    },
+                                ))
+                            })
+                            .into_any_element();
+                        list = list.child(el);
+                    } else {
+                        list = list.child(header);
+                    }
+                }
+                ListEntry::Row(game) => {
+                    let id = game.id.clone();
+                    let selected = self.selected.as_deref() == Some(id.as_str());
+                    let running = self.running.contains(&id);
+                    let membership = membership_all.get(&id).cloned().unwrap_or_default();
+                    let drag_title = game.title.clone();
+                    let mut row = div()
+                        .id(SharedString::from(format!("nav-{id}")))
+                        .h_flex()
+                        .gap_2()
+                        .items_center()
+                        .px_2()
+                        .py_1()
+                        .rounded(px(6.0))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(cx.theme().secondary))
+                        .when(selected, |s| s.bg(cx.theme().secondary))
+                        .on_drag(GameDrag(id.clone()), move |_, _, _, cx| {
+                            cx.new(|_| GameDragPreview {
+                                title: drag_title.clone(),
+                            })
+                        })
+                        .child({
+                            if let Some(path) = Self::cover_path_for(&game) {
+                                img(path)
+                                    .w(px(18.0))
+                                    .h(px(18.0))
+                                    .flex_shrink_0()
+                                    .rounded(px(5.0))
+                                    .object_fit(ObjectFit::Cover)
+                                    .into_any_element()
+                            } else {
+                                div()
+                                    .w(px(18.0))
+                                    .h(px(18.0))
+                                    .rounded(px(5.0))
+                                    .flex_shrink_0()
+                                    .bg(game.poster)
+                                    .into_any_element()
+                            }
+                        })
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_sm()
+                                .truncate()
+                                .child(game.title.clone()),
+                        )
+                        // Only running games show a status (Playing); idle
+                        // games show nothing.
+                        .when(running, |s| {
+                            let (icon, color) = Self::status_icon(PlayStatus::Playing);
+                            s.child(Icon::new(icon).size(px(14.0)).text_color(color))
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| this.select_game(&id, cx)));
+                    if selected {
+                        row = row.font_semibold();
+                    }
+                    let this_weak = cx.entity().downgrade();
+                    let menu_game = game.clone();
+                    let menu_collections = collections.clone();
+                    let menu_membership = membership.clone();
+                    list = list.child(row.context_menu(move |menu, window, cx| {
+                        Self::game_menu(
+                            menu,
+                            window,
+                            cx,
+                            &menu_game,
+                            running,
+                            &menu_collections,
+                            &menu_membership,
+                            &this_weak,
+                        )
+                    }));
+                }
+            }
+        }
+
+        // Relative wrapper with a floating PositionButton (vnite §5.1).
+        let mut wrapper = div().relative().size_full().child(list);
+        if self.selected.is_some() {
+            wrapper = wrapper.child(
+                div()
+                    .id("position-btn")
+                    .absolute()
+                    .bottom_4()
+                    .right_4()
+                    .w(px(32.0))
+                    .h(px(32.0))
+                    .rounded_full()
+                    .bg(cx.theme().secondary)
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(cx.theme().primary))
+                    .child(Icon::new(IconName::LocateFixed).size(px(16.0)))
+                    .tooltip(|window, cx| Tooltip::new("Scroll to selected game").build(window, cx))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(ix) = this.selected_row_index(cx) {
+                            this.list_scroll.scroll_to_item(ix);
+                            cx.notify();
+                        }
+                    })),
+            );
+        }
+        wrapper
+    }
+
+    /// A vnite-style record card: leading icon + (label / value) column.
+    fn stat(&self, icon: IconName, label: &'static str, value: String, cx: &App) -> Div {
+        h_flex()
+            .items_center()
+            .gap_3()
+            .child(
+                Icon::new(icon)
+                    .size(px(28.0))
+                    .text_color(cx.theme().muted_foreground),
+            )
+            .child(
+                v_flex()
+                    .gap_0p5()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(label),
+                    )
+                    .child(div().text_sm().font_semibold().child(value)),
+            )
+    }
+
+    /// Resolve a game's cover file: the stored path when it exists on disk,
+    /// otherwise probe the cache directory by id (survives a cleared path).
+    fn cover_path_for(game: &Game) -> Option<std::path::PathBuf> {
+        if !game.cover_path.is_empty() && std::path::Path::new(&game.cover_path).exists() {
+            return Some(std::path::PathBuf::from(&game.cover_path));
+        }
+        crate::images::cached_cover_for(&game.id).map(std::path::PathBuf::from)
+    }
+
+    /// Cover art at a fixed size: the cached image when available, otherwise a
+    /// deterministic colored placeholder with the game's initials.
+    fn cover_art(&self, game: &Game, w: Pixels, h: Pixels) -> AnyElement {
+        if let Some(path) = Self::cover_path_for(game) {
+            img(path)
+                .w(w)
+                .h(h)
+                .flex_shrink_0()
+                .rounded(px(10.0))
+                .object_fit(ObjectFit::Cover)
+                .into_any_element()
+        } else {
+            let initials: String = game
+                .title
+                .split_whitespace()
+                .take(2)
+                .filter_map(|word| word.chars().next())
+                .collect();
+            div()
+                .w(w)
+                .h(h)
+                .flex_shrink_0()
+                .rounded(px(10.0))
+                .bg(game.poster)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .text_xl()
+                        .font_bold()
+                        .text_color(hsla(0.0, 0.0, 1.0, 0.75))
+                        .child(initials),
+                )
+                .into_any_element()
+        }
+    }
+
+    fn render_detail(&self, game: &Game, cx: &mut Context<Self>) -> Stateful<Div> {
+        let id = game.id.clone();
+        let menu_game = game.clone();
+        let is_running = self.running.contains(&id);
+        let menu_weak = cx.entity().downgrade();
+
+        let start_button = if is_running {
+            Button::new("stop-game")
+                .danger()
+                .icon(IconName::Square)
+                .label("Stop game")
+                .w(px(170.0))
+                .h(px(40.0))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.stop_game(id.clone(), cx);
+                }))
+        } else {
+            Button::new("start-game")
+                .primary()
+                .icon(IconName::Play)
+                .label("Start game")
+                .w(px(170.0))
+                .h(px(40.0))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.start_game(id.clone(), cx);
+                }))
+        };
+
+        let header = v_flex()
+            .w_full()
+            .px_7()
+            .pt_6()
+            .pb_5()
+            .gap_5()
+            .child(
+                h_flex()
+                    .w_full()
+                    .justify_between()
+                    .items_start()
+                    .gap_4()
+                    .child(
+                        v_flex()
+                            .gap_2()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_2xl()
+                                    .font_bold()
+                                    .truncate()
+                                    .child(game.title.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .truncate()
+                                    .child(game.original_name.clone()),
+                            )
+                            .child(
+                                h_flex().gap_3().mt_2().child(start_button).child(
+                                    Button::new("manage-game")
+                                        .ghost()
+                                        .icon(IconName::Ellipsis)
+                                        .tooltip("Manage game")
+                                        .dropdown_menu(move |menu, window, cx| {
+                                            let collections: Vec<(String, String)> = cx
+                                                .global::<data::GameLibrary>()
+                                                .collections
+                                                .iter()
+                                                .map(|c| (c.id.clone(), c.name.clone()))
+                                                .collect();
+                                            let membership = cx
+                                                .global::<data::GameLibrary>()
+                                                .membership
+                                                .get(&menu_game.id)
+                                                .cloned()
+                                                .unwrap_or_default();
+                                            Self::game_menu(
+                                                menu,
+                                                window,
+                                                cx,
+                                                &menu_game,
+                                                is_running,
+                                                &collections,
+                                                &membership,
+                                                &menu_weak,
+                                            )
+                                        }),
+                                ),
+                            ),
+                    )
+                    .child(self.cover_art(game, px(113.0), px(170.0))),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .justify_start()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_8()
+                    .pt_2()
+                    .child(
+                        self.stat(
+                            IconName::Calendar,
+                            "Last played",
+                            game.last_played.to_string(),
+                            cx,
+                        ),
+                    )
+                .child(self.stat(
+                    IconName::Clock,
+                    "Playtime",
+                    format!("{:.1} h", game.playtime_hours),
+                    cx,
+                ))
+                .child(self.stat(
+                    IconName::Star,
+                    "Score",
+                    if game.score > 0 {
+                        format!("{} / 10", game.score)
+                    } else {
+                        "—".to_string()
+                    },
+                    cx,
+                ))
+                .child(self.stat(
+                    Self::status_icon(game.status).0,
+                    "Status",
+                    game.status.to_string(),
+                    cx,
+                )),
+            );
+
+        // Four equal-width tabs spanning the content area (vnite detail tabs).
+        let tabs = TabBar::new("detail-tabs")
+            .underline()
+            .selected_index(self.detail_tab)
+            .child(Tab::new().flex_1().label("Overview"))
+            .child(Tab::new().flex_1().label("Record"))
+            .child(Tab::new().flex_1().label("Save"))
+            .child(Tab::new().flex_1().label("Memory"))
+            .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                this.detail_tab = *ix;
+                cx.notify();
+            }));
+
+        let content = match self.detail_tab {
+            0 => self.render_overview(game, cx),
+            1 => self.render_record_tab(cx),
+            2 => empty_state(
+                IconName::Save,
+                "No saves yet",
+                "Save files will appear here once backed up.",
+            ),
+            _ => empty_state(
+                IconName::Image,
+                "No memories yet",
+                "Screenshots taken during play will appear here.",
+            ),
+        };
+
+        div()
+            .id("game-detail")
+            .size_full()
+            .overflow_y_scroll()
+            .child(
+                v_flex()
+                    .w_full()
+                    .child(header)
+                    .child(div().w_full().px_7().child(tabs))
+                    .child(div().w_full().px_7().pt_4().pb_7().child(content)),
+            )
+    }
+
+    fn render_overview(&self, game: &Game, cx: &App) -> Div {
+        let description: AnyElement = if game.description.trim().is_empty() {
+            div()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child("No description available.")
+                .into_any_element()
+        } else {
+            div()
+                .text_sm()
+                .line_height(relative(1.7))
+                .child(game.description.clone())
+                .into_any_element()
+        };
+
+        let tags: AnyElement = if game.tags.is_empty() {
+            div()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child("No tags.")
+                .into_any_element()
+        } else {
+            let mut row = h_flex().flex_wrap().gap_2();
+            for tag in &game.tags {
+                row = row.child(
+                    div()
+                        .px_2()
+                        .py_0p5()
+                        .rounded_full()
+                        .bg(cx.theme().secondary)
+                        .text_xs()
+                        .child(tag.clone()),
+                );
+            }
+            row.into_any_element()
+        };
+
+        let related: AnyElement = if game.source.eq_ignore_ascii_case("DLsite") && !game.id.is_empty()
+        {
+            v_flex()
+                .gap_1()
+                .child(site_row(format!("DLsite — {}", game.id)))
+                .into_any_element()
+        } else if !game.source.trim().is_empty() && !game.source.eq_ignore_ascii_case("Local") {
+            v_flex()
+                .gap_1()
+                .child(site_row(game.source.clone()))
+                .into_any_element()
+        } else {
+            div()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child("No related sites.")
+                .into_any_element()
+        };
+
+        // Information card (vnite Overview §Information): a label/value grid.
+        // vnite uses `grid-cols-[auto_1fr]` so every value is always visible;
+        // the shared DescriptionList (3 fixed columns, 120px labels) clipped
+        // values inside the old narrow side panel, so build the rows directly.
+        let info = v_flex()
+            .gap_2()
+            .child(Self::info_row(
+                "Original name",
+                game.original_name.clone(),
+                cx,
+            ))
+            .child(Self::info_row("Developer", game.developer.clone(), cx))
+            .child(Self::info_row("Release date", game.release_date.clone(), cx))
+            .child(Self::info_row("Source", game.source.clone(), cx))
+            .child(Self::info_row("Status", game.status.to_string(), cx))
+            .child(Self::info_row(
+                "Playtime",
+                format!("{:.1} h", game.playtime_hours),
+                cx,
+            ));
+
+        // vnite Overview layout: a 3:1 two-column grid. The wide left column
+        // holds Description + Tags; the narrow right column holds Information +
+        // Related sites (vnite: `grid-cols-1 lg:grid-cols-4` with the left span
+        // 3 and the right span 1). Each side is its own vertical stack.
+        h_flex()
+            .w_full()
+            .items_start()
+            .gap_5()
+            .child(
+                v_flex()
+                    .flex_grow(3.0)
+                    .flex_basis(relative(0.0))
+                    .min_w_0()
+                    .gap_5()
+                    .child(GroupBox::new().title("Description").child(description))
+                    .child(GroupBox::new().title("Tags").child(tags)),
+            )
+            .child(
+                v_flex()
+                    .flex_grow(1.0)
+                    .flex_basis(relative(0.0))
+                    .min_w_0()
+                    .gap_5()
+                    .child(GroupBox::new().title("Information").child(info))
+                    .child(GroupBox::new().title("Related sites").child(related)),
+            )
+    }
+
+    /// One label/value row for the Information card (vnite `grid-cols-[auto_1fr]`).
+    fn info_row(label: &'static str, value: String, cx: &App) -> Div {
+        let shown = if value.trim().is_empty() {
+            "—".to_string()
+        } else {
+            value
+        };
+        h_flex()
+            .w_full()
+            .items_start()
+            .gap_3()
+            .child(
+                div()
+                    .w(px(120.0))
+                    .flex_shrink_0()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(label),
+            )
+            .child(div().flex_1().min_w_0().text_sm().child(shown))
+    }
+
+    fn render_record_tab(&self, _cx: &App) -> Div {
+        // Per-game play history is not recorded yet; no preset/mock content.
+        empty_state(
+            IconName::Clock,
+            "No play history yet",
+            "Sessions for this game will appear here once recorded.",
+        )
+    }
+}
+
+fn site_row(name: impl Into<SharedString>) -> Stateful<Div> {
+    let name: SharedString = name.into();
+    h_flex()
+        .id(name.clone())
+        .gap_2()
+        .items_center()
+        .px_1()
+        .py_1()
+        .rounded(px(6.0))
+        .cursor_pointer()
+        .text_sm()
+        .child(Icon::new(IconName::ExternalLink).small())
+        .child(name)
+}
+
+pub fn empty_state(icon: IconName, title: &'static str, description: &'static str) -> Div {
+    v_flex()
+        .items_center()
+        .justify_center()
+        .py_16()
+        .gap_2()
+        .child(Icon::new(icon).size(px(40.0)).opacity(0.4))
+        .child(div().text_base().font_semibold().child(title))
+        .child(div().text_xs().opacity(0.6).child(description))
+}
+
+impl Render for LibraryView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let selected = self.selected.as_deref().and_then(|id| {
+            cx.global::<data::GameLibrary>()
+                .games
+                .iter()
+                .find(|g| g.id == id)
+                .cloned()
+        });
+
+        let content = match &selected {
+            Some(game) => {
+                let game = game.clone();
+                self.render_detail(&game, cx)
+            }
+            None => self.render_showcase(cx),
+        };
+
+        h_resizable("library-split")
+            .child(
+                resizable_panel()
+                    .size(px(270.0))
+                    .size_range(px(0.0)..px(400.0))
+                    .child(self.render_list(cx)),
+            )
+            .child(resizable_panel().child(content))
+    }
+}

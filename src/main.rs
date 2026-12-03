@@ -1,0 +1,75 @@
+mod app;
+mod config;
+mod data;
+mod db;
+mod dialogs;
+mod images;
+mod library;
+mod record;
+#[allow(dead_code)] // search-name helpers get used when the scraper is wired in
+mod scanner;
+mod scraper;
+mod settings;
+mod theme;
+
+use gpui_kit::component::TitleBar;
+use gpui_kit::*;
+
+gpui_kit::actions!(wolfshelf, [Quit]);
+
+fn main() {
+    gpui_kit::application()
+        .with_assets(gpui_kit::assets::AllAssets)
+        .run(|cx| {
+            gpui_kit::init(cx);
+            theme::init(cx);
+
+            // Disable all UI animations when the user turned them off; GPUI
+            // animations (with_animation) automatically respect reduce_motion.
+            cx.set_reduce_motion(!settings::Settings::load().animations_enabled);
+
+            // Open the SQLite database and load the library. The library shows
+            // only what is persisted in the DB — no preset/mock content.
+            let pool = scraper::dlsite::block_on(db::open()).expect("failed to open database");
+            let games = scraper::dlsite::block_on(db::load_games(&pool)).unwrap_or_default();
+            let collections = scraper::dlsite::block_on(db::load_collections(&pool))
+                .unwrap_or_default()
+                .into_iter()
+                .map(|c| data::Collection {
+                    id: c.id,
+                    name: c.name,
+                    sort: c.sort,
+                })
+                .collect();
+            let mut membership: std::collections::HashMap<
+                String,
+                std::collections::HashSet<String>,
+            > = std::collections::HashMap::new();
+            for (game_id, collection_id) in
+                scraper::dlsite::block_on(db::load_memberships(&pool)).unwrap_or_default()
+            {
+                membership.entry(game_id).or_default().insert(collection_id);
+            }
+            cx.set_global(db::Database(pool));
+            cx.set_global(data::GameLibrary {
+                games,
+                collections,
+                membership,
+            });
+
+            cx.bind_keys([KeyBinding::new("ctrl-q", Quit, None)]);
+            cx.on_action(|_: &Quit, cx| cx.quit());
+            cx.activate(true);
+
+            let options = WindowOptions {
+                titlebar: Some(TitleBar::title_bar_options()),
+                app_owns_titlebar_drag: true,
+                window_min_size: Some(size(px(960.0), px(600.0))),
+                ..Default::default()
+            };
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| app::WolfshelfApp::new(window, cx))
+            })
+            .expect("failed to open window");
+        });
+}

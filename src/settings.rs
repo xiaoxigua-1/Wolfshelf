@@ -1,0 +1,94 @@
+//! User configuration, persisted with confy (TOML in the platform config dir).
+//!
+//! `confy::load("wolfshelf", None)` reads `~/.config/wolfshelf/wolfshelf.toml`
+//! on Linux (platform-appropriate elsewhere); missing/corrupt files fall back
+//! to defaults. Every mutation is written back with `confy::store`.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub dark_mode: bool,
+    pub launch_at_startup: bool,
+    pub close_to_tray: bool,
+    pub show_recent: bool,
+    pub show_playtime: bool,
+    /// Whether UI animations (chart loading, tab transitions, …) are enabled.
+    pub animations_enabled: bool,
+    /// UI language label (matches the Config page Select).
+    pub language: String,
+    /// Optional Bangumi personal access token; empty = anonymous.
+    pub bangumi_token: String,
+    /// Default scraper provider label for the batch dialog.
+    pub default_source: String,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            dark_mode: true,
+            launch_at_startup: false,
+            close_to_tray: true,
+            show_recent: true,
+            show_playtime: true,
+            animations_enabled: true,
+            language: "English".to_string(),
+            bangumi_token: String::new(),
+            default_source: "DLsite".to_string(),
+        }
+    }
+}
+
+impl Settings {
+    /// Load from disk, falling back to defaults on any error.
+    pub fn load() -> Self {
+        confy::load("wolfshelf", None).unwrap_or_default()
+    }
+
+    /// Persist to disk (best-effort; errors are logged, not fatal).
+    pub fn save(&self) {
+        if let Err(err) = confy::store("wolfshelf", None, self) {
+            eprintln!("[settings] failed to save config: {err}");
+        }
+    }
+
+    /// Path of the config file (used to locate the sibling SQLite database).
+    pub fn config_path() -> Option<std::path::PathBuf> {
+        confy::get_configuration_file_path("wolfshelf", None).ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_are_sane() {
+        let s = Settings::default();
+        assert!(s.dark_mode);
+        assert!(s.bangumi_token.is_empty());
+        assert_eq!(s.default_source, "DLsite");
+    }
+
+    #[test]
+    fn roundtrips_through_serde() {
+        let s = Settings {
+            bangumi_token: "tok".into(),
+            dark_mode: false,
+            ..Default::default()
+        };
+        let text = serde_json::to_string(&s).unwrap();
+        let back: Settings = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.bangumi_token, "tok");
+        assert!(!back.dark_mode);
+    }
+
+    #[test]
+    fn missing_fields_fall_back_to_defaults() {
+        // serde(default) lets partial configs load without every key.
+        let back: Settings = serde_json::from_str(r#"{"dark_mode": false}"#).unwrap();
+        assert!(!back.dark_mode);
+        assert_eq!(back.default_source, "DLsite");
+    }
+}

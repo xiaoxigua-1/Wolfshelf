@@ -1,0 +1,20 @@
+[package]
+name = "wolfshelf"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+gpui-kit = "0.11.0"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "charset", "gzip"] }
+scraper = "0.23"
+regex = "1"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+strum = { version = "0.28", features = ["derive"] }
+encoding_rs = "0.8"
+thiserror = "2"
+sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio", "macros", "derive"] }
+libsqlite3-sys = { version = "0.30", features = ["bundled"] }
+confy = "0.6"
+chrono = { version = "0.4", features = ["serde"] }

@@ -1,0 +1,482 @@
+//! "Add single game" dialog — vnite GameAdder's 3-step flow:
+//! Search → Review → Backgrounds. UI-only: mock candidates/metadata for now;
+//! the DLsite scraper (src/scraper/dlsite.rs) will replace the mocks later.
+
+use crate::data::{self, GameLibrary};
+use crate::scraper::dlsite::{GameMetadata, RelatedSite, SearchResult};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{
+    ActiveTheme, Icon, StyledExt, WindowExt,
+    button::{Button, ButtonVariants as _},
+    dialog::DialogClose,
+    h_flex,
+    input::{Input, InputEvent, InputState},
+    v_flex,
+};
+use gpui_kit::{prelude::FluentBuilder as _, *};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Search,
+    Review,
+    Backgrounds,
+}
+
+/// Mock search candidates (stand-ins for DLsite search results).
+fn candidates() -> Vec<SearchResult> {
+    [
+        (
+            "RJ01114453",
+            "サキュバスカフェ",
+            "Succubus Cafe",
+            "2023-04-15",
+            "Circle M",
+        ),
+        (
+            "RJ01234567",
+            "ダンジョンクエスト",
+            "Dungeon Quest",
+            "2024-01-20",
+            "Studio K",
+        ),
+        (
+            "RJ01345678",
+            "魔法少女ルナ",
+            "Magical Girl Luna",
+            "2024-06-01",
+            "Moon Soft",
+        ),
+        (
+            "RJ01456789",
+            "冒険者ギルド",
+            "Adventurer Guild",
+            "2025-02-14",
+            "Guild Works",
+        ),
+        (
+            "RJ01567890",
+            "ネコのパズル",
+            "Cat Puzzle",
+            "2025-09-30",
+            "Neko Lab",
+        ),
+    ]
+    .into_iter()
+    .map(|(id, name, orig, date, dev)| SearchResult {
+        id: id.to_string(),
+        name: format!("{name} ({orig})"),
+        release_date: date.to_string(),
+        developers: vec![dev.to_string()],
+    })
+    .collect()
+}
+
+fn mock_metadata(result: &SearchResult) -> GameMetadata {
+    GameMetadata {
+        name: result.name.clone(),
+        original_name: result.name.clone(),
+        release_date: result.release_date.clone(),
+        description: "An adventure packed with exploration, battles and story events. \
+                      This is placeholder metadata — the DLsite scraper will fill in the real \
+                      description, genres and links once wired up."
+            .to_string(),
+        developers: result.developers.clone(),
+        publishers: result.developers.clone(),
+        genres: vec!["Role Playing".to_string(), "Adventure".to_string()],
+        tags: vec![
+            "RPG".to_string(),
+            "Fantasy".to_string(),
+            "Story Rich".to_string(),
+        ],
+        related_sites: vec![RelatedSite {
+            label: "DLsite".to_string(),
+            url: format!(
+                "https://www.dlsite.com/maniax/work/=/product_id/{}.html",
+                result.id
+            ),
+        }],
+    }
+}
+
+/// Mock background choices (stand-ins for scraped sample images).
+const BACKGROUNDS: [(&str, f32); 4] = [
+    ("Sample 1", 210.0),
+    ("Sample 2", 340.0),
+    ("Sample 3", 120.0),
+    ("Main visual", 45.0),
+];
+
+pub struct AddGameView {
+    step: Step,
+    keyword: Entity<InputState>,
+    results: Vec<SearchResult>,
+    searched: bool,
+    picked: Option<SearchResult>,
+    meta: Option<GameMetadata>,
+    selected_bg: usize,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl AddGameView {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let keyword =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Game name or RJ/RE/VJ id…"));
+        let mut subscriptions = Vec::new();
+        subscriptions.push(cx.subscribe(&keyword, |this, _, event, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.run_search(cx);
+            }
+        }));
+        Self {
+            step: Step::Search,
+            keyword,
+            results: Vec::new(),
+            searched: false,
+            picked: None,
+            meta: None,
+            selected_bg: 0,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    /// Mock search: filter candidates by keyword; an embedded RJ/RE/VJ id
+    /// resolves directly (mirrors vnite's findIdInName behavior).
+    fn run_search(&mut self, cx: &mut Context<Self>) {
+        let query = self.keyword.read(cx).value().trim().to_lowercase();
+        let ids = crate::scraper::dlsite::extract_ids(&query);
+        self.results = candidates()
+            .into_iter()
+            .filter(|r| {
+                query.is_empty()
+                    || ids.iter().any(|id| &r.id == id)
+                    || r.name.to_lowercase().contains(&query)
+                    || r.id.to_lowercase().contains(&query)
+            })
+            .collect();
+        self.searched = true;
+        cx.notify();
+    }
+
+    fn pick(&mut self, result: SearchResult, cx: &mut Context<Self>) {
+        self.meta = Some(mock_metadata(&result));
+        self.picked = Some(result);
+        self.step = Step::Review;
+        cx.notify();
+    }
+
+    fn add_to_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(picked), Some(meta)) = (&self.picked, &self.meta) else {
+            return;
+        };
+        let mut game = data::game_from_dlsite(&picked.id, meta, None);
+        // The chosen background drives the placeholder poster color.
+        game.poster = data::hue(BACKGROUNDS[self.selected_bg].1);
+        let name = game.title.clone();
+        // Persist to SQLite before adding to the in-memory cache so the game
+        // survives a restart (mirrors the batch-add flow).
+        let pool = cx.global::<crate::db::Database>().0.clone();
+        let to_store = game.clone();
+        cx.background_spawn(async move {
+            let _ = crate::scraper::dlsite::block_on(crate::db::upsert_game(&pool, &to_store));
+        })
+        .detach();
+        if GameLibrary::add(cx, game) {
+            window.push_notification(format!("Added “{name}” to the library."), cx);
+        } else {
+            window.push_notification(format!("“{name}” is already in the library."), cx);
+        }
+        window.close_dialog(cx);
+    }
+
+    fn step_header(&self, cx: &App) -> Div {
+        let steps = [
+            (Step::Search, "1 Search"),
+            (Step::Review, "2 Review"),
+            (Step::Backgrounds, "3 Background"),
+        ];
+        let mut row = h_flex().gap_2().items_center();
+        for (ix, (step, label)) in steps.into_iter().enumerate() {
+            if ix > 0 {
+                row = row.child(
+                    Icon::new(IconName::ChevronRight)
+                        .size(px(12.0))
+                        .opacity(0.5),
+                );
+            }
+            let active = self.step == step;
+            row = row.child(
+                div()
+                    .text_xs()
+                    .when(active, |s| s.font_semibold().text_color(cx.theme().primary))
+                    .when(!active, |s| s.text_color(cx.theme().muted_foreground))
+                    .child(label),
+            );
+        }
+        row
+    }
+
+    fn render_search(&self, cx: &mut Context<Self>) -> Div {
+        let mut list = v_flex()
+            .id("search-results")
+            .gap_1()
+            .max_h(px(320.0))
+            .overflow_y_scroll();
+        if self.searched && self.results.is_empty() {
+            list = list.child(
+                div()
+                    .py_6()
+                    .text_center()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child("No results. Try a name like “quest” or an id like RJ01114453."),
+            );
+        }
+        for result in self.results.clone() {
+            let id = result.id.clone();
+            list = list.child(
+                div()
+                    .id(SharedString::from(format!("result-{id}")))
+                    .h_flex()
+                    .gap_3()
+                    .items_center()
+                    .px_3()
+                    .py_2()
+                    .rounded(px(8.0))
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .cursor_pointer()
+                    .hover(|s| s.bg(cx.theme().secondary))
+                    .child(
+                        div()
+                            .w(px(90.0))
+                            .flex_shrink_0()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(result.id.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_sm()
+                            .truncate()
+                            .child(result.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(result.developers.first().cloned().unwrap_or_default()),
+                    )
+                    .child(
+                        Icon::new(IconName::ChevronRight)
+                            .size(px(14.0))
+                            .opacity(0.5),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(r) = this.results.iter().find(|r| r.id == id) {
+                            this.pick(r.clone(), cx);
+                        }
+                    })),
+            );
+        }
+
+        v_flex()
+            .gap_3()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .child(Input::new(&self.keyword).cleanable(true)),
+                    )
+                    .child(
+                        Button::new("do-search")
+                            .primary()
+                            .icon(IconName::Search)
+                            .label("Search")
+                            .on_click(cx.listener(|this, _, _, cx| this.run_search(cx))),
+                    ),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child("Source: DLsite (mock) — RJ/RE/VJ ids in the query resolve directly."),
+            )
+            .child(list)
+    }
+
+    fn render_review(&self, cx: &mut Context<Self>) -> Div {
+        let Some(meta) = &self.meta else {
+            return v_flex();
+        };
+        let mut tags = h_flex().flex_wrap().gap_2();
+        for tag in &meta.tags {
+            tags = tags.child(
+                div()
+                    .px_2()
+                    .py_0p5()
+                    .rounded_full()
+                    .bg(cx.theme().secondary)
+                    .text_xs()
+                    .child(tag.clone()),
+            );
+        }
+        v_flex()
+            .gap_3()
+            .child(div().text_xl().font_bold().child(meta.name.clone()))
+            .child(
+                h_flex()
+                    .gap_6()
+                    .text_sm()
+                    .child(field("Release", meta.release_date.clone(), cx))
+                    .child(field(
+                        "Developer",
+                        meta.developers.first().cloned().unwrap_or_default(),
+                        cx,
+                    ))
+                    .child(field(
+                        "Id",
+                        self.picked
+                            .as_ref()
+                            .map(|p| p.id.clone())
+                            .unwrap_or_default(),
+                        cx,
+                    )),
+            )
+            .child(tags)
+            .child(
+                div()
+                    .id("review-desc")
+                    .max_h(px(160.0))
+                    .overflow_y_scroll()
+                    .text_sm()
+                    .line_height(relative(1.6))
+                    .child(meta.description.clone()),
+            )
+    }
+
+    fn render_backgrounds(&self, cx: &mut Context<Self>) -> Div {
+        let mut grid = h_flex().flex_wrap().gap_3();
+        for (ix, (label, hue)) in BACKGROUNDS.into_iter().enumerate() {
+            let selected = self.selected_bg == ix;
+            grid = grid.child(
+                v_flex()
+                    .id(ix)
+                    .gap_1()
+                    .cursor_pointer()
+                    .child(
+                        div()
+                            .w(px(140.0))
+                            .h(px(90.0))
+                            .rounded(px(8.0))
+                            .bg(data::hue(hue))
+                            .border_2()
+                            .border_color(if selected {
+                                cx.theme().primary
+                            } else {
+                                gpui_kit::transparent_black()
+                            })
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .when(selected, |s| {
+                                s.child(
+                                    Icon::new(IconName::Check).text_color(hsla(0.0, 0.0, 1.0, 0.9)),
+                                )
+                            }),
+                    )
+                    .child(div().text_xs().text_center().child(label))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.selected_bg = ix;
+                        cx.notify();
+                    })),
+            );
+        }
+        v_flex()
+            .gap_3()
+            .child(
+                div().text_xs().text_color(cx.theme().muted_foreground)
+                    .child("Pick the background art (placeholder tiles until image scraping is wired up)."),
+            )
+            .child(grid)
+    }
+
+    fn footer(&self, cx: &mut Context<Self>) -> Div {
+        let mut row = h_flex().justify_end().gap_2().pt_2();
+        match self.step {
+            Step::Search => {
+                row = row.child(
+                    DialogClose::new().child(Button::new("cancel-add").label("Cancel").outline()),
+                );
+            }
+            Step::Review => {
+                row = row
+                    .child(Button::new("back-search").label("Back").outline().on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.step = Step::Search;
+                            cx.notify();
+                        }),
+                    ))
+                    .child(
+                        Button::new("to-backgrounds")
+                            .primary()
+                            .label("Choose background")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.step = Step::Backgrounds;
+                                cx.notify();
+                            })),
+                    );
+            }
+            Step::Backgrounds => {
+                row = row
+                    .child(Button::new("back-review").label("Back").outline().on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.step = Step::Review;
+                            cx.notify();
+                        }),
+                    ))
+                    .child(
+                        Button::new("confirm-add")
+                            .primary()
+                            .icon(IconName::Plus)
+                            .label("Add to library")
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.add_to_library(window, cx)),
+                            ),
+                    );
+            }
+        }
+        row
+    }
+}
+
+fn field(label: &'static str, value: String, cx: &App) -> Div {
+    v_flex()
+        .gap_0p5()
+        .child(
+            div()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(label),
+        )
+        .child(div().text_sm().child(value))
+}
+
+impl Render for AddGameView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = match self.step {
+            Step::Search => self.render_search(cx),
+            Step::Review => self.render_review(cx),
+            Step::Backgrounds => self.render_backgrounds(cx),
+        };
+        v_flex()
+            .gap_4()
+            .w_full()
+            .child(self.step_header(cx))
+            .child(content)
+            .child(self.footer(cx))
+    }
+}
