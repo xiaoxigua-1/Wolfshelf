@@ -23,6 +23,10 @@ pub struct ConfigView {
     pub animations_enabled: bool,
     settings: crate::settings::Settings,
     bangumi_token: Entity<InputState>,
+    wolf_api_url: Entity<InputState>,
+    wolf_socket: Entity<InputState>,
+    wolf_session_id: Entity<InputState>,
+    wolf_image: Entity<InputState>,
     language: Entity<SelectState<Vec<String>>>,
     theme_css: Entity<TextareaState>,
     scroll: ScrollHandle,
@@ -54,6 +58,26 @@ impl ConfigView {
                 ":root {\n  --primary: hsl(223 42% 57%);\n  --radius: 0.625rem;\n}\n\n.dark {\n  --primary: hsl(223 45% 44%);\n}\n",
             )
         });
+        let wolf_api_url = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("http://127.0.0.1:47989")
+                .default_value(settings.wolf_api_url.clone())
+        });
+        let wolf_socket = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("${XDG_RUNTIME_DIR}/wolf/wolf.sock")
+                .default_value(settings.wolf_socket.clone())
+        });
+        let wolf_session_id = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Defaults to WOLF_SESSION_ID")
+                .default_value(settings.wolf_session_id.clone())
+        });
+        let wolf_image = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Leave empty until a galgame image exists")
+                .default_value(settings.wolf_image.clone())
+        });
         Self {
             tab: 0,
             launch_at_startup: settings.launch_at_startup,
@@ -64,6 +88,10 @@ impl ConfigView {
             animations_enabled: settings.animations_enabled,
             settings,
             bangumi_token,
+            wolf_api_url,
+            wolf_socket,
+            wolf_session_id,
+            wolf_image,
             language,
             theme_css,
             scroll: ScrollHandle::new(),
@@ -79,6 +107,10 @@ impl ConfigView {
         self.settings.show_playtime = self.show_playtime;
         self.settings.animations_enabled = self.animations_enabled;
         self.settings.bangumi_token = self.bangumi_token.read(cx).value().trim().to_string();
+        self.settings.wolf_api_url = self.wolf_api_url.read(cx).value().trim().to_string();
+        self.settings.wolf_socket = self.wolf_socket.read(cx).value().trim().to_string();
+        self.settings.wolf_session_id = self.wolf_session_id.read(cx).value().trim().to_string();
+        self.settings.wolf_image = self.wolf_image.read(cx).value().trim().to_string();
         self.settings.save();
     }
 
@@ -131,6 +163,7 @@ impl Render for ConfigView {
             .child(Tab::new().label("Appearance"))
             .child(Tab::new().label("Theme"))
             .child(Tab::new().label("Hotkeys"))
+            .child(Tab::new().label("Wolf"))
             .child(Tab::new().label("Scrapers"))
             .child(Tab::new().label("About"))
             .on_click(cx.listener(|this, ix: &usize, _, cx| {
@@ -290,6 +323,56 @@ impl Render for ConfigView {
                 )
                 .into_any_element(),
             4 => v_flex()
+                .gap_5()
+                .child(
+                    GroupBox::new()
+                        .title("Wolf")
+                        .child(self.row(
+                            "Socket path",
+                            "UNIX socket for the Wolf API — empty uses $XDG_RUNTIME_DIR/wolf/wolf.sock",
+                            div()
+                                .w(px(300.0))
+                                .child(Input::new(&self.wolf_socket).cleanable(true)),
+                            cx,
+                        ))
+                        .child(self.row(
+                            "API URL",
+                            "HTTP fallback when no socket is available",
+                            div()
+                                .w(px(300.0))
+                                .child(Input::new(&self.wolf_api_url).cleanable(true)),
+                            cx,
+                        ))
+                        .child(self.row(
+                            "Session ID",
+                            "Stream session to launch games in — empty uses WOLF_SESSION_ID",
+                            div()
+                                .w(px(300.0))
+                                .child(Input::new(&self.wolf_session_id).cleanable(true)),
+                            cx,
+                        ))
+                        .child(self.row(
+                            "Launch image",
+                            "Docker image used to launch games (empty until a galgame image exists)",
+                            div()
+                                .w(px(300.0))
+                                .child(Input::new(&self.wolf_image).cleanable(true)),
+                            cx,
+                        ))
+                        .child(
+                            h_flex().justify_end().pt_2().child(
+                                Button::new("save-wolf")
+                                    .primary()
+                                    .label("Save")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.persist(cx);
+                                        cx.notify();
+                                    })),
+                            ),
+                        ),
+                )
+                .into_any_element(),
+            5 => v_flex()
                 .gap_5()
                 .child(
                     GroupBox::new()

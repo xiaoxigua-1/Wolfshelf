@@ -126,12 +126,30 @@ impl LibraryView {
         cx.notify();
     }
 
-    /// Start a game. Stub — play-session recording is intentionally not
-    /// implemented yet. TODO: call `db::start_session` and track the start time.
+    /// Start a game: launch its docker runner through the Wolf API. Play-session
+    /// recording is not implemented yet (TODO: `db::start_session`).
     fn start_game(&mut self, id: String, cx: &mut Context<Self>) {
         self.running.insert(id.clone());
         // Auto status: a running game is "Playing".
         self.update_game_status(&id, PlayStatus::Playing, cx);
+
+        // Ask Wolf to start the game container in the current stream session.
+        let game = cx
+            .global::<data::GameLibrary>()
+            .games
+            .iter()
+            .find(|g| g.id == id)
+            .cloned();
+        if let Some(game) = game {
+            let settings = crate::settings::Settings::load();
+            cx.background_spawn(async move {
+                match crate::scraper::dlsite::block_on(crate::wolf::start_game(&settings, &game)) {
+                    Ok(()) => {}
+                    Err(err) => eprintln!("[wolf] failed to start game {}: {err}", game.id),
+                }
+            })
+            .detach();
+        }
     }
 
     /// Stop a game. Stub — TODO: call `db::end_session` with the elapsed
