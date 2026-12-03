@@ -122,6 +122,21 @@ pub struct PartialClientSettings {
     pub motion_controller_override: Option<Controller>,
 }
 
+impl ClientSettings {
+    /// Convert full settings into the partial form used by lobby/settings APIs.
+    pub fn to_partial(&self) -> PartialClientSettings {
+        PartialClientSettings {
+            run_uid: Some(self.run_uid),
+            run_gid: Some(self.run_gid),
+            controllers_override: Some(self.controllers_override.clone()),
+            mouse_acceleration: Some(self.mouse_acceleration),
+            v_scroll_acceleration: Some(self.v_scroll_acceleration),
+            h_scroll_acceleration: Some(self.h_scroll_acceleration),
+            motion_controller_override: Some(self.motion_controller_override),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PairedClient {
     pub client_id: String,

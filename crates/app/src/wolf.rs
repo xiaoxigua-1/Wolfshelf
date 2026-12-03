@@ -1,12 +1,15 @@
 //! Glue between Wolfshelf settings and the `wolf-api` client.
 //!
-//! Resolves the Wolf socket/session from settings (or environment) and asks
-//! Wolf to launch a game's docker runner. The API itself lives in the
+//! Launching a game mirrors wolf-ui's start flow: create a lobby for the game's
+//! docker runner, then join it with the current Moonlight session so Wolf
+//! switches the stream producer to the game. The API itself lives in the
 //! `wolf-api` crate.
 
 use std::path::PathBuf;
 
-use wolf_api::{ClientBuilder, Runner, RunnerStartRequest};
+use wolf_api::{
+    AudioSettings, ClientBuilder, CreateLobbyRequest, JoinLobbyEvent, Runner, VideoSettings,
+};
 
 use crate::data::Game;
 use crate::settings::Settings;
@@ -15,13 +18,20 @@ use crate::settings::Settings;
 pub enum WolfError {
     #[error("launch image is not configured (Settings → Wolf)")]
     MissingImage,
+    #[error("launch image is not available to Wolf: {0}")]
+    ImageUnavailable(String),
     #[error("no Wolf session id (set it in Settings → Wolf or via WOLF_SESSION_ID)")]
     MissingSession,
+    #[error("no active Wolf session found")]
+    NoSession,
+    #[error("no Wolf profile found")]
+    NoProfile,
     #[error(transparent)]
     Api(#[from] wolf_api::Error),
 }
 
-/// Ask Wolf to launch a game's docker runner in the configured session.
+/// Ask Wolf to launch a game: create (or reuse) a lobby for its docker runner
+/// and join it with the current session.
 pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfError> {
     let image = settings.wolf_image.trim();
     if image.is_empty() {
@@ -33,25 +43,6 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
         return Err(WolfError::MissingSession);
     }
 
-    let mut mounts = Vec::new();
-    if !game.dir_path.trim().is_empty() {
-        mounts.push(format!(
-            "{}:/games/{}:rw",
-            game.dir_path.trim(),
-            sanitize(&game.id)
-        ));
-    }
-
-    let runner = Runner::Docker {
-        name: game.title.clone(),
-        image: image.to_string(),
-        mounts,
-        env: Vec::new(),
-        devices: Vec::new(),
-        ports: Vec::new(),
-        base_create_json: None,
-    };
-
     let mut builder = ClientBuilder::new(api_base(settings));
     match resolve_socket(settings) {
         Some(socket) => {
@@ -62,12 +53,102 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
     }
     let client = builder.build()?;
 
-    let request = RunnerStartRequest {
-        stop_stream_when_over: false,
-        session_id,
-        runner,
+    // Avoid triggering Wolf's error path (which crashes when `container create`
+    // fails): only launch if the image is actually present on the host.
+    if client.inspect_image(image).await.is_err() {
+        return Err(WolfError::ImageUnavailable(image.to_string()));
+    }
+
+    // The active stream session (its ReflType exposes the session id as
+    // `client_id`).
+    let sessions = client.list_sessions().await?;
+    let session = sessions
+        .iter()
+        .find(|s| s.client_id.as_deref() == Some(session_id.as_str()))
+        .or_else(|| sessions.first())
+        .ok_or(WolfError::NoSession)?;
+
+    let profile_id = client
+        .list_profiles()
+        .await?
+        .first()
+        .map(|p| p.id.clone())
+        .ok_or(WolfError::NoProfile)?;
+
+    // Reuse a render node from any configured app (all share the same GPU).
+    let render_node = client
+        .list_apps()
+        .await?
+        .into_iter()
+        .map(|a| a.render_node)
+        .find(|node| !node.trim().is_empty())
+        .unwrap_or_else(|| "/dev/dri/renderD128".to_string());
+
+    let runner_name = format!("wolfshelf-{}", sanitize(&game.id));
+    let mut mounts = Vec::new();
+    if !game.dir_path.trim().is_empty() {
+        mounts.push(format!(
+            "{}:/games/{}:rw",
+            game.dir_path.trim(),
+            sanitize(&game.id)
+        ));
+    }
+    let runner = Runner::Docker {
+        name: runner_name.clone(),
+        image: image.to_string(),
+        mounts,
+        env: Vec::new(),
+        devices: Vec::new(),
+        ports: Vec::new(),
+        base_create_json: None,
     };
-    client.start_runner(&request).await?;
+
+    // Reuse an existing lobby for this runner if one is already around.
+    let existing = client
+        .list_lobbies()
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .find(|lobby| matches!(&lobby.runner, Runner::Docker { name, .. } if name == &runner_name));
+
+    let lobby_id = match existing {
+        Some(lobby) => lobby.id,
+        None => {
+            let request = CreateLobbyRequest {
+                profile_id: profile_id.clone(),
+                name: game.title.clone(),
+                icon_png_path: None,
+                multi_user: false,
+                pin: None,
+                stop_when_everyone_leaves: false,
+                video_settings: VideoSettings {
+                    width: session.video_width,
+                    height: session.video_height,
+                    refresh_rate: session.video_refresh_rate,
+                    wayland_render_node: render_node.clone(),
+                    runner_render_node: render_node,
+                    video_producer_buffer_caps: std::env::var("WOLF_VIDEO_BUFFER_CAPS")
+                        .unwrap_or_default(),
+                },
+                audio_settings: AudioSettings {
+                    channel_count: session.audio_channel_count,
+                },
+                client_settings: session.client_settings.as_ref().map(|s| s.to_partial()),
+                runner_state_folder: format!("profile-data/{profile_id}/{runner_name}"),
+                runner,
+            };
+            client.create_lobby(&request).await?
+        }
+    };
+
+    // Joining switches the Moonlight stream to the game.
+    client
+        .join_lobby(&JoinLobbyEvent {
+            lobby_id,
+            moonlight_session_id: session_id,
+            pin: None,
+        })
+        .await?;
     Ok(())
 }
 
@@ -112,9 +193,15 @@ fn resolve_session_id(settings: &Settings) -> String {
         .to_string()
 }
 
-/// Keep the container mount path simple/safe (no slashes in the folder name).
+/// Produce a Docker-legal name fragment (`[a-zA-Z0-9][a-zA-Z0-9_.-]*`).
 fn sanitize(id: &str) -> String {
     id.chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect()
 }
