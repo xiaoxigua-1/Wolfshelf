@@ -8,7 +8,8 @@
 use std::path::PathBuf;
 
 use wolf_api::{
-    AudioSettings, ClientBuilder, CreateLobbyRequest, JoinLobbyEvent, Runner, VideoSettings,
+    AudioSettings, ClientBuilder, CreateLobbyRequest, JoinLobbyEvent, Runner, StopLobbyEvent,
+    VideoSettings,
 };
 
 use crate::data::Game;
@@ -103,49 +104,49 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
         base_create_json: None,
     };
 
-    // Reuse an existing lobby for this runner if one is already around.
-    let existing = client
-        .list_lobbies()
-        .await
-        .unwrap_or_default()
-        .into_iter()
-        .find(|lobby| matches!(&lobby.runner, Runner::Docker { name, .. } if name == &runner_name));
-
-    let lobby_id = match existing {
-        Some(lobby) => lobby.id,
-        None => {
-            let request = CreateLobbyRequest {
-                profile_id: profile_id.clone(),
-                name: game.title.clone(),
-                icon_png_path: None,
-                multi_user: false,
-                pin: None,
-                stop_when_everyone_leaves: false,
-                video_settings: VideoSettings {
-                    width: session.video_width,
-                    height: session.video_height,
-                    refresh_rate: session.video_refresh_rate,
-                    wayland_render_node: render_node.clone(),
-                    runner_render_node: render_node,
-                    // The lobby video pipeline formats `... ! {caps}, width=...`;
-                    // an empty caps string makes GStreamer fail to parse. Use
-                    // the session env var when available, else the safe
-                    // system-memory caps Wolf uses as its default.
-                    video_producer_buffer_caps: std::env::var("WOLF_VIDEO_BUFFER_CAPS")
-                        .ok()
-                        .filter(|caps| !caps.trim().is_empty())
-                        .unwrap_or_else(|| "video/x-raw".to_string()),
-                },
-                audio_settings: AudioSettings {
-                    channel_count: session.audio_channel_count,
-                },
-                client_settings: session.client_settings.as_ref().map(|s| s.to_partial()),
-                runner_state_folder: format!("profile-data/{profile_id}/{runner_name}"),
-                runner,
-            };
-            client.create_lobby(&request).await?
+    // Remove any stale lobby for this runner first (a previous failed setup can
+    // leave a broken lobby behind), then create a fresh one below.
+    for lobby in client.list_lobbies().await.unwrap_or_default() {
+        if matches!(&lobby.runner, Runner::Docker { name, .. } if name == &runner_name) {
+            let _ = client
+                .stop_lobby(&StopLobbyEvent {
+                    lobby_id: lobby.id,
+                    pin: None,
+                })
+                .await;
         }
+    }
+
+    let request = CreateLobbyRequest {
+        profile_id: profile_id.clone(),
+        name: game.title.clone(),
+        icon_png_path: None,
+        multi_user: false,
+        pin: None,
+        stop_when_everyone_leaves: false,
+        video_settings: VideoSettings {
+            width: session.video_width,
+            height: session.video_height,
+            refresh_rate: session.video_refresh_rate,
+            wayland_render_node: render_node.clone(),
+            runner_render_node: render_node,
+            // The lobby video pipeline formats `... ! {caps}, width=...`;
+            // an empty caps string makes GStreamer fail to parse. Use
+            // the session env var when available, else the safe
+            // system-memory caps Wolf uses as its default.
+            video_producer_buffer_caps: std::env::var("WOLF_VIDEO_BUFFER_CAPS")
+                .ok()
+                .filter(|caps| !caps.trim().is_empty())
+                .unwrap_or_else(|| "video/x-raw".to_string()),
+        },
+        audio_settings: AudioSettings {
+            channel_count: session.audio_channel_count,
+        },
+        client_settings: session.client_settings.as_ref().map(|s| s.to_partial()),
+        runner_state_folder: format!("profile-data/{profile_id}/{runner_name}"),
+        runner,
     };
+    let lobby_id = client.create_lobby(&request).await?;
 
     // Joining switches the Moonlight stream to the game.
     client
