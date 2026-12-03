@@ -6,6 +6,7 @@ mod dialogs;
 mod images;
 mod library;
 mod record;
+mod runtime;
 #[allow(dead_code)] // search-name helpers get used when the scraper is wired in
 mod scanner;
 mod scraper;
@@ -31,9 +32,9 @@ fn main() {
 
             // Open the SQLite database and load the library. The library shows
             // only what is persisted in the DB — no preset/mock content.
-            let pool = scraper::dlsite::block_on(db::open()).expect("failed to open database");
-            let games = scraper::dlsite::block_on(db::load_games(&pool)).unwrap_or_default();
-            let collections = scraper::dlsite::block_on(db::load_collections(&pool))
+            let pool = runtime::block_on(db::open()).expect("failed to open database");
+            let games = runtime::block_on(db::load_games(&pool)).unwrap_or_default();
+            let collections = runtime::block_on(db::load_collections(&pool))
                 .unwrap_or_default()
                 .into_iter()
                 .map(|c| data::Collection {
@@ -47,7 +48,7 @@ fn main() {
                 std::collections::HashSet<String>,
             > = std::collections::HashMap::new();
             for (game_id, collection_id) in
-                scraper::dlsite::block_on(db::load_memberships(&pool)).unwrap_or_default()
+                runtime::block_on(db::load_memberships(&pool)).unwrap_or_default()
             {
                 membership.entry(game_id).or_default().insert(collection_id);
             }

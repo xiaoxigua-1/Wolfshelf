@@ -177,7 +177,7 @@ impl AddGameView {
         let pool = cx.global::<crate::db::Database>().0.clone();
         let to_store = game.clone();
         cx.background_spawn(async move {
-            let _ = crate::scraper::dlsite::block_on(crate::db::upsert_game(&pool, &to_store));
+            let _ = crate::runtime::block_on(crate::db::upsert_game(&pool, &to_store));
         })
         .detach();
         if GameLibrary::add(cx, game) {

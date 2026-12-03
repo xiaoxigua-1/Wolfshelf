@@ -681,29 +681,6 @@ fn parse_backgrounds(html: &str) -> Vec<String> {
     screenshots
 }
 
-// ---------------------------------------------------------------------------
-// Blocking facade for callers outside an async runtime (e.g. GPUI background
-// threads). Uses one shared multi-thread tokio runtime for all scrapers.
-// ---------------------------------------------------------------------------
-
-fn runtime() -> &'static tokio::runtime::Runtime {
-    static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
-    RT.get_or_init(|| {
-        tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .enable_all()
-            .thread_name("wolfshelf-scraper")
-            .build()
-            .expect("scraper runtime")
-    })
-}
-
-/// Drive a scraper future to completion on the shared runtime.
-/// Call from a background thread, never from the UI thread.
-pub fn block_on<F: std::future::Future>(future: F) -> F::Output {
-    runtime().block_on(future)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -858,7 +835,7 @@ mod tests {
     #[ignore = "hits the real DLsite API"]
     fn live_search_and_metadata() {
         let client = DlsiteClient::new(Locale::Ja);
-        block_on(async {
+        crate::runtime::block_on(async {
             let results = client.search("RJ01114453", None).await.unwrap();
             assert!(!results.is_empty());
             let meta = client.metadata(&results[0].id).await.unwrap().unwrap();

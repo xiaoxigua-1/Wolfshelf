@@ -48,7 +48,7 @@ pub fn confirm_delete_game(id: String, title: String, window: &mut Window, cx: &
             .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
             .on_ok(move |_, _, cx| {
                 let pool = cx.global::<crate::db::Database>().0.clone();
-                let _ = crate::scraper::dlsite::block_on(crate::db::delete_game(&pool, &id));
+                let _ = crate::runtime::block_on(crate::db::delete_game(&pool, &id));
                 crate::data::GameLibrary::remove(cx, &id);
                 true
             })
@@ -83,7 +83,7 @@ pub fn refresh_game_metadata(id: String, window: &mut Window, cx: &mut App) {
     cx.spawn(async move |cx| {
         let updated = cx
             .background_spawn(async move {
-                crate::scraper::dlsite::block_on(async {
+                crate::runtime::block_on(async {
                     let meta = match crate::scraper::fetch_metadata(&source, &query, token.clone()).await
                     {
                         Ok(Some(meta)) => meta,

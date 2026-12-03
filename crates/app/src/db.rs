@@ -2,7 +2,7 @@
 //!
 //! The database file lives next to the confy config file. The pool is stored
 //! as a gpui Global; async queries run on the shared tokio runtime via
-//! `crate::scraper::dlsite::block_on` inside `cx.background_spawn`.
+//! `crate::runtime::block_on` inside `cx.background_spawn`.
 
 use sqlx::Row;
 use sqlx::sqlite::{SqlitePool, SqlitePoolOptions};
@@ -432,7 +432,7 @@ mod tests {
 
     #[test]
     fn upsert_and_load_roundtrip() {
-        crate::scraper::dlsite::block_on(async {
+        crate::runtime::block_on(async {
             let pool = mem_pool().await;
             let mut game = local_game("g1".into(), "Test Game".into());
             game.tags = vec!["RPG".into(), "Indie".into()];
@@ -458,7 +458,7 @@ mod tests {
 
     #[test]
     fn session_accumulates_playtime() {
-        crate::scraper::dlsite::block_on(async {
+        crate::runtime::block_on(async {
             let pool = mem_pool().await;
             let game = local_game("g1".into(), "Test".into());
             upsert_game(&pool, &game).await.unwrap();
@@ -476,7 +476,7 @@ mod tests {
 
     #[test]
     fn collection_crud_and_membership() {
-        crate::scraper::dlsite::block_on(async {
+        crate::runtime::block_on(async {
             let pool = mem_pool().await;
             let g = local_game("g1".into(), "Game".into());
             upsert_game(&pool, &g).await.unwrap();
@@ -515,7 +515,7 @@ mod tests {
 
     #[test]
     fn set_status_updates_row() {
-        crate::scraper::dlsite::block_on(async {
+        crate::runtime::block_on(async {
             let pool = mem_pool().await;
             let g = local_game("g1".into(), "Game".into());
             upsert_game(&pool, &g).await.unwrap();

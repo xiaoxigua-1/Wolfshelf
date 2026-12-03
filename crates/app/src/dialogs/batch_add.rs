@@ -188,7 +188,7 @@ impl BatchAddView {
             // Network + DB on the background executor; returns the game to cache.
             let outcome = cx
                 .background_spawn(async move {
-                    crate::scraper::dlsite::block_on(async {
+                    crate::runtime::block_on(async {
                         match crate::scraper::fetch_metadata(&source, &query, token.clone()).await {
                             Ok(Some(meta)) => {
                                 let mut game = data::game_from_dlsite(&game_id, &meta, None);

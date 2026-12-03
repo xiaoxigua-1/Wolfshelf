@@ -120,7 +120,7 @@ impl LibraryView {
         let id = id.to_string();
         let label = status.to_string();
         cx.background_spawn(async move {
-            let _ = crate::scraper::dlsite::block_on(crate::db::set_game_status(&pool, &id, &label));
+            let _ = crate::runtime::block_on(crate::db::set_game_status(&pool, &id, &label));
         })
         .detach();
         cx.notify();
@@ -143,7 +143,7 @@ impl LibraryView {
         if let Some(game) = game {
             let settings = crate::settings::Settings::load();
             cx.background_spawn(async move {
-                match crate::scraper::dlsite::block_on(crate::wolf::start_game(&settings, &game)) {
+                match crate::runtime::block_on(crate::wolf::start_game(&settings, &game)) {
                     Ok(()) => {}
                     Err(err) => eprintln!("[wolf] failed to start game {}: {err}", game.id),
                 }
@@ -193,7 +193,7 @@ impl LibraryView {
         data::GameLibrary::add_membership(cx, &game_id, &collection_id);
         let pool = cx.global::<crate::db::Database>().0.clone();
         cx.background_spawn(async move {
-            let _ = crate::scraper::dlsite::block_on(crate::db::add_game_to_collection(
+            let _ = crate::runtime::block_on(crate::db::add_game_to_collection(
                 &pool,
                 &game_id,
                 &collection_id,
@@ -213,7 +213,7 @@ impl LibraryView {
         data::GameLibrary::remove_membership(cx, &game_id, &collection_id);
         let pool = cx.global::<crate::db::Database>().0.clone();
         cx.background_spawn(async move {
-            let _ = crate::scraper::dlsite::block_on(crate::db::remove_game_from_collection(
+            let _ = crate::runtime::block_on(crate::db::remove_game_from_collection(
                 &pool,
                 &game_id,
                 &collection_id,
@@ -235,7 +235,7 @@ impl LibraryView {
         cx.spawn(async move |this, cx| {
             let created = cx
                 .background_spawn(async move {
-                    crate::scraper::dlsite::block_on(crate::db::create_collection(&pool, &name))
+                    crate::runtime::block_on(crate::db::create_collection(&pool, &name))
                         .ok()
                         .map(|c| (c.id, c.name, c.sort))
                 })
@@ -260,7 +260,7 @@ impl LibraryView {
         data::GameLibrary::rename_collection(cx, &id, &name);
         let pool = cx.global::<crate::db::Database>().0.clone();
         cx.background_spawn(async move {
-            let _ = crate::scraper::dlsite::block_on(crate::db::rename_collection(&pool, &id, &name));
+            let _ = crate::runtime::block_on(crate::db::rename_collection(&pool, &id, &name));
         })
         .detach();
         cx.notify();
@@ -271,7 +271,7 @@ impl LibraryView {
         data::GameLibrary::remove_collection(cx, &id);
         let pool = cx.global::<crate::db::Database>().0.clone();
         cx.background_spawn(async move {
-            let _ = crate::scraper::dlsite::block_on(crate::db::delete_collection(&pool, &id));
+            let _ = crate::runtime::block_on(crate::db::delete_collection(&pool, &id));
         })
         .detach();
         cx.notify();
