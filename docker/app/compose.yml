@@ -1,0 +1,19 @@
+services:
+  wolfshelf-app:
+    build:
+      context: ../../
+      dockerfile: docker/app/Dockerfile
+    container_name: wolfshelf-app
+    stdin_open: true # -i
+    tty: true # -t
+    ipc: host
+    group_add:
+      - keep-groups
+    environment:
+      XDG_RUNTIME_DIR: /tmp
+      XDG_SESSION_TYPE: wayland
+      WAYLAND_DISPLAY: ${WAYLAND_DISPLAY}
+    volumes:
+      - ${XDG_RUNTIME_DIR}/${WAYLAND_DISPLAY}:/tmp/${WAYLAND_DISPLAY}:rw
+      - /tmp/wolfshelf-data:/home/retro/
+      - /dev/:/dev/:rw

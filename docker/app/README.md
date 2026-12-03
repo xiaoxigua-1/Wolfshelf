@@ -62,11 +62,46 @@ Notes:
   gamescope, or sway is started (see `scripts/launch-comp.sh`).
 - A game directory is mounted at `/games/<id>` by Wolfshelf when launching.
 
+## Local testing (without Wolf)
+
+`docker/app/compose.yml` runs the image on your desktop, attached to the host
+Wayland session, so you can try the GUI locally without a Wolf server. Run it
+from the repository root:
+
+```bash
+podman-compose -f docker/app/compose.yml up --build
+```
+
+Requirements:
+
+- A Wayland session: `XDG_RUNTIME_DIR` and `WAYLAND_DISPLAY` must be exported
+  (they normally are on a Wayland desktop).
+- Podman (the compose file uses `group_add: keep-groups` and `ipc: host`).
+- A GPU exposed under `/dev/dri`.
+
+What the compose file does:
+
+- Builds the image (`context: ../../`, `dockerfile: docker/app/Dockerfile`).
+- Mounts the host Wayland socket `${XDG_RUNTIME_DIR}/${WAYLAND_DISPLAY}` into the
+  container as `/tmp/${WAYLAND_DISPLAY}` and sets `XDG_RUNTIME_DIR=/tmp`.
+- Bind-mounts host `/dev` (GPU and input devices) and uses `ipc: host`.
+- Persists app data by bind-mounting host `/tmp/wolfshelf-data` onto the app's
+  home directory (`/home/retro`).
+- `group_add: keep-groups` keeps your host supplementary groups so the
+  container can access the GPU device.
+
+Stop and remove it with:
+
+```bash
+podman-compose -f docker/app/compose.yml down
+```
+
 ## Layout
 
 | File                          | Purpose                                              |
 | ----------------------------- | ---------------------------------------------------- |
 | `Dockerfile`                  | Multi-stage build and runtime setup                  |
+| `compose.yml`                 | Local (no Wolf) test setup attached to host Wayland  |
 | `scripts/startup.sh`          | Wolf entrypoint; delegates to `startup-app.sh`       |
 | `scripts/startup-app.sh`      | Launches `wolfshelf` via the launcher                |
 | `scripts/launch-comp.sh`      | `launcher()` helper: D-Bus session + xdg-desktop-portal |
