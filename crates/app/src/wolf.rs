@@ -127,8 +127,14 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
                     refresh_rate: session.video_refresh_rate,
                     wayland_render_node: render_node.clone(),
                     runner_render_node: render_node,
+                    // The lobby video pipeline formats `... ! {caps}, width=...`;
+                    // an empty caps string makes GStreamer fail to parse. Use
+                    // the session env var when available, else the safe
+                    // system-memory caps Wolf uses as its default.
                     video_producer_buffer_caps: std::env::var("WOLF_VIDEO_BUFFER_CAPS")
-                        .unwrap_or_default(),
+                        .ok()
+                        .filter(|caps| !caps.trim().is_empty())
+                        .unwrap_or_else(|| "video/x-raw".to_string()),
                 },
                 audio_settings: AudioSettings {
                     channel_count: session.audio_channel_count,
