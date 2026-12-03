@@ -64,36 +64,46 @@ Notes:
 
 ## Local testing (without Wolf)
 
-`docker/app/compose.yml` runs the image on your desktop, attached to the host
-Wayland session, so you can try the GUI locally without a Wolf server. Run it
-from the repository root:
+Two compose files run the image on your desktop, attached to the host Wayland
+session, so you can try the GUI locally without a Wolf server.
+
+### Podman
 
 ```bash
-podman-compose -f docker/app/compose.yml up --build
+podman-compose -f docker/app/podman-compose.yml up --build
 ```
 
-Requirements:
+`podman-compose.yml` uses Podman's `group_add: keep-groups` so the container
+keeps your host supplementary groups (needed to access `/dev/dri`), and
+bind-mounts the host `/dev` tree.
 
-- A Wayland session: `XDG_RUNTIME_DIR` and `WAYLAND_DISPLAY` must be exported
-  (they normally are on a Wayland desktop).
-- Podman (the compose file uses `group_add: keep-groups` and `ipc: host`).
-- A GPU exposed under `/dev/dri`.
+### Docker
 
-What the compose file does:
+```bash
+docker compose -f docker/app/docker-compose.yml up --build
+```
+
+`docker-compose.yml` runs with `cap_add: ALL` and `seccomp:unconfined`, and
+passes `/dev/dri` as a device instead of bind-mounting the whole `/dev`.
+
+### Common behaviour
 
 - Builds the image (`context: ../../`, `dockerfile: docker/app/Dockerfile`).
 - Mounts the host Wayland socket `${XDG_RUNTIME_DIR}/${WAYLAND_DISPLAY}` into the
   container as `/tmp/${WAYLAND_DISPLAY}` and sets `XDG_RUNTIME_DIR=/tmp`.
-- Bind-mounts host `/dev` (GPU and input devices) and uses `ipc: host`.
+- Uses `ipc: host`.
 - Persists app data by bind-mounting host `/tmp/wolfshelf-data` onto the app's
   home directory (`/home/retro`).
-- `group_add: keep-groups` keeps your host supplementary groups so the
-  container can access the GPU device.
 
-Stop and remove it with:
+Requirements: a Wayland session (`XDG_RUNTIME_DIR` and `WAYLAND_DISPLAY`
+exported) and a GPU under `/dev/dri`.
+
+Stop and remove the container with the matching file:
 
 ```bash
-podman-compose -f docker/app/compose.yml down
+podman-compose -f docker/app/podman-compose.yml down
+# or
+docker compose -f docker/app/docker-compose.yml down
 ```
 
 ## Layout
@@ -101,7 +111,8 @@ podman-compose -f docker/app/compose.yml down
 | File                          | Purpose                                              |
 | ----------------------------- | ---------------------------------------------------- |
 | `Dockerfile`                  | Multi-stage build and runtime setup                  |
-| `compose.yml`                 | Local (no Wolf) test setup attached to host Wayland  |
+| `podman-compose.yml`          | Local (no Wolf) test setup for Podman                |
+| `docker-compose.yml`          | Local (no Wolf) test setup for Docker                |
 | `scripts/startup.sh`          | Wolf entrypoint; delegates to `startup-app.sh`       |
 | `scripts/startup-app.sh`      | Launches `wolfshelf` via the launcher                |
 | `scripts/launch-comp.sh`      | `launcher()` helper: D-Bus session + xdg-desktop-portal |
