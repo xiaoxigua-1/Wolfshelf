@@ -24,7 +24,9 @@ RUN apt-get update -y && \
     apt-get install -y --no-install-recommends \
         build-essential pkg-config cmake perl python3 clang libclang-dev \
         curl ca-certificates git \
-        libxkbcommon-dev libwayland-dev libfontconfig1-dev libdbus-1-dev libvulkan-dev \
+        libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+        libxcb1-dev libx11-dev \
+        libfontconfig1-dev libdbus-1-dev libvulkan-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # Install the Rust toolchain into fixed locations so it is on PATH regardless
@@ -65,7 +67,8 @@ ENV DEBIAN_FRONTEND=noninteractive
 ARG REQUIRED_PACKAGES="\
     mesa-vulkan-drivers libvulkan1 libgbm1 libegl1 libgles2 libgl1-mesa-dri \
     libnvidia-egl-wayland1 libnvidia-egl-gbm1 \
-    libxkbcommon0 libwayland-client0 libfontconfig1 \
+    libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libxcb1 \
+    libfontconfig1 \
     fontconfig fonts-noto-cjk \
     xdg-desktop-portal xdg-desktop-portal-gtk \
     dbus dbus-user-session \
@@ -103,9 +106,9 @@ ENV LANG=C.UTF-8
 #################################
 # Startup scripts and the app binary
 #################################
-COPY --chmod=755 scripts/launch-comp.sh /opt/gow/launch-comp.sh
-COPY --chmod=755 scripts/startup.sh /opt/gow/startup.sh
-COPY --chmod=755 scripts/startup-app.sh /opt/gow/startup-app.sh
+COPY --chmod=755 docker/app/scripts/launch-comp.sh /opt/gow/launch-comp.sh
+COPY --chmod=755 docker/app/scripts/startup.sh /opt/gow/startup.sh
+COPY --chmod=755 docker/app/scripts/startup-app.sh /opt/gow/startup-app.sh
 
 # The GPUI app binary produced by the build stage.
 COPY --from=builder /src/target/release/wolfshelf /usr/local/bin/wolfshelf
