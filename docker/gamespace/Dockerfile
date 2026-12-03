@@ -11,3 +11,5 @@ RUN dnf install -y umu-launcher && \
 COPY --chmod=777 docker/gamespace/scripts/startup.sh /opt/gow/startup-app.sh
 
 ENV TARGET_EXE=example.exe
+# Let umu-launcher resolve (and download on first run) the GE-Proton build.
+ENV PROTONPATH=GE-Proton
