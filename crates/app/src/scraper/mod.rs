@@ -105,3 +105,28 @@ pub async fn fetch_cover(
         _ => dlsite::DlsiteClient::default().cover(id).await,
     }
 }
+
+/// Fetch a wide banner/hero image URL for a known provider id. Only DLsite
+/// exposes suitable 16:9 sample screenshots; other providers return empty.
+pub async fn fetch_banner(
+    provider: &str,
+    id: &str,
+    _bangumi_token: Option<String>,
+) -> common::Result<String> {
+    let id = id.trim();
+    if id.is_empty() {
+        return Ok(String::new());
+    }
+    match provider {
+        "Steam" | "VNDB" | "Bangumi" => Ok(String::new()),
+        // DLsite (and default): use the first `_img_smp` screenshot, else whatever
+        // image is available. `_img_main` is the 4:3 cover, so prefer samples.
+        _ => {
+            let mut urls = dlsite::DlsiteClient::default().backgrounds(id).await?;
+            if let Some(pos) = urls.iter().position(|u| u.contains("_img_smp")) {
+                return Ok(urls.swap_remove(pos));
+            }
+            Ok(urls.into_iter().next().unwrap_or_default())
+        }
+    }
+}

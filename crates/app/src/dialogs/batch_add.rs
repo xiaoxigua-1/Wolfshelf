@@ -220,6 +220,15 @@ impl BatchAddView {
                                 {
                                     game.cover_path = path;
                                 }
+                                // Wide hero/banner from the first sample screenshot.
+                                if let Ok(url) =
+                                    crate::scraper::fetch_banner(&source, &game_id, token.clone())
+                                        .await
+                                    && let Some(path) =
+                                        crate::images::download_banner(&url, &game_id).await
+                                {
+                                    game.banner_path = path;
+                                }
                                 let _ = crate::db::upsert_game(&pool, &game).await;
                                 Ok(game)
                             }

@@ -1320,6 +1320,15 @@ impl LibraryView {
             )
     }
 
+    /// Resolve a game's banner/hero file: the stored path when it exists,
+    /// otherwise probe the cache by id (survives a cleared path).
+    fn banner_path_for(game: &Game) -> Option<std::path::PathBuf> {
+        if !game.banner_path.is_empty() && std::path::Path::new(&game.banner_path).exists() {
+            return Some(std::path::PathBuf::from(&game.banner_path));
+        }
+        crate::images::cached_banner_for(&game.id).map(std::path::PathBuf::from)
+    }
+
     /// Resolve a game's cover file: the stored path when it exists on disk,
     /// otherwise probe the cache directory by id (survives a cleared path).
     fn cover_path_for(game: &Game) -> Option<std::path::PathBuf> {
@@ -1547,6 +1556,47 @@ impl LibraryView {
             ),
         };
 
+        // vnite-style hero: draw the wide banner behind the header with a
+        // gradient into the page background. Falls back to no banner.
+        let header_block: AnyElement = if let Some(path) = Self::banner_path_for(game) {
+            let bg = cx.theme().background;
+            div()
+                .relative()
+                .w_full()
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .w_full()
+                        .h(px(320.0))
+                        .overflow_hidden()
+                        .child(
+                            img(path)
+                                .w_full()
+                                .h_full()
+                                .object_fit(ObjectFit::Cover),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .w_full()
+                                .h_full()
+                                .bg(linear_gradient(
+                                    180.0,
+                                    linear_color_stop(hsla(bg.h, bg.s, bg.l, 0.30), 0.0),
+                                    linear_color_stop(hsla(bg.h, bg.s, bg.l, 1.0), 1.0),
+                                )),
+                        ),
+                )
+                .child(header)
+                .into_any_element()
+        } else {
+            header.into_any_element()
+        };
+
         div()
             .id("game-detail")
             .size_full()
@@ -1554,7 +1604,7 @@ impl LibraryView {
             .child(
                 v_flex()
                     .w_full()
-                    .child(header)
+                    .child(header_block)
                     .child(div().w_full().px_7().child(tabs))
                     .child(div().w_full().px_7().pt_4().pb_7().child(content)),
             )

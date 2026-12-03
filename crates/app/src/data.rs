@@ -56,6 +56,8 @@ pub struct Game {
     pub source: String,
     /// Local cached cover image path; empty = no image (placeholder shown).
     pub cover_path: String,
+    /// Local cached wide banner/hero image path (vnite background); empty = none.
+    pub banner_path: String,
 }
 
 /// User-defined collection (mirrors vnite's `gameCollectionDoc` at the model
@@ -237,6 +239,7 @@ pub fn game_from_dlsite(
         exe_path: String::new(),
         source: "DLsite".to_string(),
         cover_path: String::new(),
+        banner_path: String::new(),
     }
 }
 
@@ -259,6 +262,7 @@ pub fn local_game(id: String, title: String) -> Game {
         exe_path: String::new(),
         source: "Local".to_string(),
         cover_path: String::new(),
+        banner_path: String::new(),
     }
 }
 

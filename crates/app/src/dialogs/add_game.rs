@@ -240,21 +240,56 @@ impl AddGameView {
         // (shown inline) and can be overridden by clicking it.
         game.dir_path = self.folder.clone().unwrap_or_default();
         game.exe_path = self.exe_path.clone();
-        let name = game.title.clone();
-        // Persist to SQLite before adding to the in-memory cache so the game
-        // survives a restart (mirrors the batch-add flow).
+        let game_id = game.id.clone();
+        let source = game.source.clone();
+        let token =
+            Some(crate::settings::Settings::load().bangumi_token).filter(|t| !t.is_empty());
         let pool = cx.global::<crate::db::Database>().0.clone();
-        let to_store = game.clone();
-        cx.background_spawn(async move {
-            let _ = crate::runtime::block_on(crate::db::upsert_game(&pool, &to_store));
+        let handle = window.window_handle();
+        // Fetch cover + wide banner in the background, then add and persist.
+        cx.spawn(async move |_this, cx| {
+            let (cover, banner) = cx
+                .background_spawn(async move {
+                    crate::runtime::block_on(async {
+                        let mut cover = String::new();
+                        let mut banner = String::new();
+                        if let Ok(url) =
+                            crate::scraper::fetch_cover(&source, &game_id, token.clone()).await
+                            && let Some(path) =
+                                crate::images::download_cover(&url, &game_id).await
+                        {
+                            cover = path;
+                        }
+                        if let Ok(url) =
+                            crate::scraper::fetch_banner(&source, &game_id, token).await
+                            && let Some(path) =
+                                crate::images::download_banner(&url, &game_id).await
+                        {
+                            banner = path;
+                        }
+                        (cover, banner)
+                    })
+                })
+                .await;
+            let _ = cx.update_window(handle, move |_, window, cx| {
+                game.cover_path = cover;
+                game.banner_path = banner;
+                let name = game.title.clone();
+                let to_store = game.clone();
+                let pool = pool.clone();
+                cx.background_spawn(async move {
+                    let _ = crate::runtime::block_on(crate::db::upsert_game(&pool, &to_store));
+                })
+                .detach();
+                if GameLibrary::add(cx, game) {
+                    window.push_notification(format!("Added “{name}” to the library."), cx);
+                } else {
+                    window.push_notification(format!("“{name}” is already in the library."), cx);
+                }
+                window.close_dialog(cx);
+            });
         })
         .detach();
-        if GameLibrary::add(cx, game) {
-            window.push_notification(format!("Added “{name}” to the library."), cx);
-        } else {
-            window.push_notification(format!("“{name}” is already in the library."), cx);
-        }
-        window.close_dialog(cx);
     }
 
     fn step_header(&self, cx: &App) -> Div {

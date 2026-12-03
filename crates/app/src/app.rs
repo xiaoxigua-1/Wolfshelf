@@ -104,11 +104,22 @@ pub fn refresh_game_metadata(id: String, window: &mut Window, cx: &mut App) {
                         || !std::path::Path::new(&game.cover_path).exists();
                     if cover_missing
                         && let Ok(url) =
-                            crate::scraper::fetch_cover(&source, &game.id, token).await
+                            crate::scraper::fetch_cover(&source, &game.id, token.clone()).await
                         && let Some(path) =
                             crate::images::download_cover(&url, &game.id).await
                     {
                         game.cover_path = path;
+                    }
+                    // Wide hero/banner from the first sample screenshot, if missing.
+                    let banner_missing = game.banner_path.is_empty()
+                        || !std::path::Path::new(&game.banner_path).exists();
+                    if banner_missing
+                        && let Ok(url) =
+                            crate::scraper::fetch_banner(&source, &game.id, token).await
+                        && let Some(path) =
+                            crate::images::download_banner(&url, &game.id).await
+                    {
+                        game.banner_path = path;
                     }
                     let _ = crate::db::upsert_game(&pool, &game).await;
                     Ok(game)

@@ -15,8 +15,16 @@ pub fn covers_dir() -> PathBuf {
 /// extensions. Used as a fallback when the stored `cover_path` is empty (e.g.
 /// a metadata refresh cleared it) but the file is still on disk.
 pub fn cached_cover_for(id: &str) -> Option<String> {
+    probe_cached(&safe_name(id))
+}
+
+/// Same as [`cached_cover_for`] but for the wide banner/hero image.
+pub fn cached_banner_for(id: &str) -> Option<String> {
+    probe_cached(&format!("{}_banner", safe_name(id)))
+}
+
+fn probe_cached(stem: &str) -> Option<String> {
     let dir = covers_dir();
-    let stem = safe_name(id);
     for ext in ["webp", "jpg", "jpeg", "png", "gif"] {
         let path = dir.join(format!("{stem}.{ext}"));
         if path.exists() {
@@ -58,12 +66,21 @@ fn extension(url: &str) -> &'static str {
 /// on success. Best-effort: returns None on any error (the library then shows
 /// the placeholder poster). Runs on the shared tokio runtime via the caller.
 pub async fn download_cover(url: &str, id: &str) -> Option<String> {
+    download_named(url, &safe_name(id)).await
+}
+
+/// Download `url` into the cover cache as `{id}_banner.{ext}`; best-effort.
+pub async fn download_banner(url: &str, id: &str) -> Option<String> {
+    download_named(url, &format!("{}_banner", safe_name(id))).await
+}
+
+async fn download_named(url: &str, stem: &str) -> Option<String> {
     if url.is_empty() {
         return None;
     }
     let dir = covers_dir();
     std::fs::create_dir_all(&dir).ok()?;
-    let dest = dir.join(format!("{}.{}", safe_name(id), extension(url)));
+    let dest = dir.join(format!("{stem}.{}", extension(url)));
     // Reuse an already-cached file.
     if dest.exists() {
         return Some(dest.to_string_lossy().into_owned());
