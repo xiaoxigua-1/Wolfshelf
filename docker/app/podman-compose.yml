@@ -13,7 +13,9 @@ services:
       XDG_RUNTIME_DIR: /tmp
       XDG_SESSION_TYPE: wayland
       WAYLAND_DISPLAY: ${WAYLAND_DISPLAY}
+      UNAME: root
+      HOME: /home/root
     volumes:
       - ${XDG_RUNTIME_DIR}/${WAYLAND_DISPLAY}:/tmp/${WAYLAND_DISPLAY}:rw
       - /tmp/wolfshelf-data:/home/retro/
-      - /dev/:/dev/:rw
+      - /dev/dri:/dev/dri:rw

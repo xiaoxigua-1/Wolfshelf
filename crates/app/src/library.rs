@@ -2,6 +2,7 @@
 //! Mirrors vnite's Library layout (docs/vnite-ui-design.md §5).
 
 use std::collections::HashSet;
+use std::error::Error as _;
 
 use crate::data::{self, Game, PlayStatus};
 use gpui_kit::assets::IconName;
@@ -145,7 +146,18 @@ impl LibraryView {
             cx.background_spawn(async move {
                 match crate::runtime::block_on(crate::wolf::start_game(&settings, &game)) {
                     Ok(()) => {}
-                    Err(err) => eprintln!("[wolf] failed to start game {}: {err}", game.id),
+                    Err(err) => {
+                        // Include the underlying cause chain (reqwest hides the
+                        // real reason behind "error sending request").
+                        let mut msg = err.to_string();
+                        let mut source = err.source();
+                        while let Some(cause) = source {
+                            msg.push_str(": ");
+                            msg.push_str(&cause.to_string());
+                            source = cause.source();
+                        }
+                        eprintln!("[wolf] failed to start game {}: {msg}", game.id);
+                    }
                 }
             })
             .detach();
