@@ -4,6 +4,8 @@
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
+use std::error::Error as _;
+
 use crate::models::*;
 
 /// Errors returned by the Wolf client.
@@ -287,8 +289,38 @@ impl Client {
 
     // ----- Runners ---------------------------------------------------------
 
+    /// Start a runner in a session.
+    ///
+    /// Wolf's `/runners/start` handler fires the start event and then closes the
+    /// connection **without sending an HTTP response** on success (only errors
+    /// are returned as JSON). Treat the resulting "connection closed before
+    /// message completed" as success.
     pub async fn start_runner(&self, request: &RunnerStartRequest) -> Result<(), Error> {
-        self.post_success("/runners/start", request).await
+        let response = self
+            .http
+            .post(self.url("/runners/start"))
+            .timeout(std::time::Duration::from_secs(15))
+            .json(request)
+            .send()
+            .await;
+        let response = match response {
+            Ok(response) => response,
+            Err(err) if is_incomplete_message(&err) => return Ok(()),
+            Err(err) => return Err(err.into()),
+        };
+        let status = response.status();
+        let text = response.text().await?;
+        if !status.is_success() {
+            return Err(Error::Api(format!("HTTP {}: {text}", status.as_u16())));
+        }
+        if let Ok(envelope) = serde_json::from_str::<Envelope>(&text) {
+            if !envelope.success {
+                return Err(Error::Api(
+                    envelope.error.unwrap_or_else(|| "unknown error".to_string()),
+                ));
+            }
+        }
+        Ok(())
     }
 
     // ----- Docker ----------------------------------------------------------
@@ -377,6 +409,22 @@ impl Client {
     pub async fn openapi_schema(&self) -> Result<serde_json::Value, Error> {
         self.get_json("/openapi-schema").await
     }
+}
+
+/// Whether the request failed because the server closed the connection before
+/// completing the response (hyper's `IncompleteMessage`).
+fn is_incomplete_message(err: &reqwest::Error) -> bool {
+    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(err);
+    while let Some(cause) = source {
+        let msg = cause.to_string();
+        if msg.contains("connection closed before message completed")
+            || msg.contains("IncompleteMessage")
+        {
+            return true;
+        }
+        source = cause.source();
+    }
+    false
 }
 
 fn push_event(events: &mut Vec<serde_json::Value>, line: &str) {
