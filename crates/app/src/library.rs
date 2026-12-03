@@ -322,15 +322,6 @@ impl LibraryView {
         .detach();
     }
 
-    /// Play-icon entry: rejoin if the game is already running, else start it.
-    fn enter_game(&mut self, id: String, cx: &mut Context<Self>) {
-        if self.running.contains(&id) {
-            self.reconnect_game(id, cx);
-        } else {
-            self.start_game(id, cx);
-        }
-    }
-
     /// Query Wolf for which games currently have a running lobby/container and
     /// reconcile `running` + the "Playing" status with it.
     fn sync_wolf_status(&mut self, cx: &mut Context<Self>) {
@@ -601,41 +592,42 @@ impl LibraryView {
                     .items_center()
                     .justify_center()
                     .child(art)
-                    .child(
-                        // Wolf-UI style play button: click to enter (reconnect if
-                        // running, otherwise start); clicking the poster itself
-                        // still opens the detail view.
-                        div()
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .w_full()
-                            .h_full()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                div()
-                                    .id(SharedString::from(format!("play-{play_id}")))
-                                    .size(px(46.0))
-                                    .rounded_full()
-                                    .bg(hsla(0.0, 0.0, 0.0, 0.6))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(cx.theme().primary))
-                                    .child(
-                                        Icon::new(IconName::Play)
-                                            .size(px(22.0))
-                                            .text_color(hsla(0.0, 0.0, 1.0, 1.0)),
-                                    )
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.enter_game(play_id.clone(), cx);
-                                    })),
-                            ),
-                    )
+                    .when(menu_running, |s| {
+                        // Wolf-UI style play button, shown only while the game is
+                        // running: click to reconnect into the live stream.
+                        s.child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .w_full()
+                                .h_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(
+                                    div()
+                                        .id(SharedString::from(format!("play-{play_id}")))
+                                        .size(px(46.0))
+                                        .rounded_full()
+                                        .bg(hsla(0.0, 0.0, 0.0, 0.6))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .cursor_pointer()
+                                        .hover(|s| s.bg(cx.theme().primary))
+                                        .child(
+                                            Icon::new(IconName::Play)
+                                                .size(px(22.0))
+                                                .text_color(hsla(0.0, 0.0, 1.0, 1.0)),
+                                        )
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.reconnect_game(play_id.clone(), cx);
+                                        })),
+                                ),
+                        )
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| this.select_game(&id, cx)))
                     .context_menu(move |menu, window, cx| {
                         let collections: Vec<(String, String)> = cx
