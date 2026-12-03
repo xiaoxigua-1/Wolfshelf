@@ -27,9 +27,13 @@ RUN apt-get update -y && \
         libxkbcommon-dev libwayland-dev libfontconfig1-dev libdbus-1-dev libvulkan-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# Install the Rust toolchain.
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
-ENV PATH="/root/.cargo/bin:${PATH}"
+# Install the Rust toolchain into fixed locations so it is on PATH regardless
+# of the base image's HOME.
+ENV RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    PATH="/usr/local/cargo/bin:${PATH}"
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+        | sh -s -- -y --profile minimal --no-modify-path
 
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
