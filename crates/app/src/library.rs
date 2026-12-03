@@ -825,6 +825,17 @@ impl LibraryView {
             ),
         );
 
+        // Reconnect into the running lobby (after a Moonlight reconnect).
+        if running {
+            let this_reconnect = this.clone();
+            let gid_reconnect = game_id.clone();
+            menu = menu.item(PopupMenuItem::new("Reconnect").on_click(move |_, _, cx| {
+                if let Some(view) = this_reconnect.upgrade() {
+                    view.update(cx, |v, cx| v.reconnect_game(gid_reconnect.clone(), cx));
+                }
+            }));
+        }
+
         // Add to collection (only collections the game is not already in).
         let this_add = this.clone();
         let gid_add = game_id.clone();
