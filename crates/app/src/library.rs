@@ -289,6 +289,48 @@ impl LibraryView {
         .detach();
     }
 
+    /// Re-join a running game's lobby with the current session (after the
+    /// Moonlight client reconnected).
+    fn reconnect_game(&mut self, id: String, cx: &mut Context<Self>) {
+        let Some(game) = cx
+            .global::<data::GameLibrary>()
+            .games
+            .iter()
+            .find(|g| g.id == id)
+            .cloned()
+        else {
+            return;
+        };
+        let game_id = game.id.clone();
+        let settings = crate::settings::Settings::load();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    crate::runtime::block_on(crate::wolf::reconnect_game(&settings, &game))
+                })
+                .await;
+            match result {
+                Ok(()) => {
+                    let _ = this.update(cx, |view, cx| {
+                        view.running.insert(game_id.clone());
+                        view.update_game_status(&game_id, PlayStatus::Playing, cx);
+                    });
+                }
+                Err(err) => eprintln!("[wolf] failed to reconnect game {game_id}: {err}"),
+            }
+        })
+        .detach();
+    }
+
+    /// Play-icon entry: rejoin if the game is already running, else start it.
+    fn enter_game(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.running.contains(&id) {
+            self.reconnect_game(id, cx);
+        } else {
+            self.start_game(id, cx);
+        }
+    }
+
     /// Query Wolf for which games currently have a running lobby/container and
     /// reconcile `running` + the "Playing" status with it.
     fn sync_wolf_status(&mut self, cx: &mut Context<Self>) {
@@ -507,6 +549,7 @@ impl LibraryView {
         let menu_id = id.clone();
         let menu_game = game.clone();
         let menu_running = self.running.contains(&id);
+        let play_id = id.clone();
         let menu_weak = cx.entity().downgrade();
         let initials: String = game
             .title
@@ -558,6 +601,41 @@ impl LibraryView {
                     .items_center()
                     .justify_center()
                     .child(art)
+                    .child(
+                        // Wolf-UI style play button: click to enter (reconnect if
+                        // running, otherwise start); clicking the poster itself
+                        // still opens the detail view.
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .w_full()
+                            .h_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("play-{play_id}")))
+                                    .size(px(46.0))
+                                    .rounded_full()
+                                    .bg(hsla(0.0, 0.0, 0.0, 0.6))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(cx.theme().primary))
+                                    .child(
+                                        Icon::new(IconName::Play)
+                                            .size(px(22.0))
+                                            .text_color(hsla(0.0, 0.0, 1.0, 1.0)),
+                                    )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.enter_game(play_id.clone(), cx);
+                                    })),
+                            ),
+                    )
                     .on_click(cx.listener(move |this, _, _, cx| this.select_game(&id, cx)))
                     .context_menu(move |menu, window, cx| {
                         let collections: Vec<(String, String)> = cx
@@ -1292,27 +1370,46 @@ impl LibraryView {
         let is_running = self.running.contains(&id);
         let menu_weak = cx.entity().downgrade();
 
-        let start_button = if is_running {
-            Button::new("stop-game")
-                .danger()
-                .icon(IconName::Square)
-                .label("Stop game")
-                .w(px(170.0))
-                .h(px(40.0))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.stop_game(id.clone(), cx);
-                }))
-        } else {
-            Button::new("start-game")
-                .primary()
-                .icon(IconName::Play)
-                .label("Start game")
-                .w(px(170.0))
-                .h(px(40.0))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.start_game(id.clone(), cx);
-                }))
-        };
+        let start_id = id.clone();
+        let reconnect_id = id.clone();
+        let stop_id = id.clone();
+
+        let start_button = Button::new("start-game")
+            .primary()
+            .icon(IconName::Play)
+            .label("Start game")
+            .w(px(170.0))
+            .h(px(40.0))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.start_game(start_id.clone(), cx);
+            }));
+
+        let reconnect_button = Button::new("reconnect-game")
+            .primary()
+            .icon(IconName::Repeat)
+            .label("Reconnect")
+            .w(px(150.0))
+            .h(px(40.0))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.reconnect_game(reconnect_id.clone(), cx);
+            }));
+
+        let stop_button = Button::new("stop-game")
+            .danger()
+            .icon(IconName::Square)
+            .label("Stop game")
+            .w(px(140.0))
+            .h(px(40.0))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.stop_game(stop_id.clone(), cx);
+            }));
+
+        let actions = h_flex()
+            .gap_2()
+            .when(is_running, |s| {
+                s.child(reconnect_button).child(stop_button)
+            })
+            .when(!is_running, |s| s.child(start_button));
 
         let header = v_flex()
             .w_full()
@@ -1345,7 +1442,7 @@ impl LibraryView {
                                     .child(game.original_name.clone()),
                             )
                             .child(
-                                h_flex().gap_3().mt_2().child(start_button).child(
+                                h_flex().gap_3().mt_2().child(actions).child(
                                     Button::new("manage-game")
                                         .ghost()
                                         .icon(IconName::Ellipsis)

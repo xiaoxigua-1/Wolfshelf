@@ -26,6 +26,8 @@ pub enum WolfError {
     MissingSession,
     #[error("no active Wolf session found")]
     NoSession,
+    #[error("game is not running (no matching Wolf lobby)")]
+    NoLobby,
     #[error("no Wolf profile found")]
     NoProfile,
     #[error(transparent)]
@@ -147,6 +149,39 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
         .join_lobby(&JoinLobbyEvent {
             lobby_id,
             moonlight_session_id: session_id,
+            pin: None,
+        })
+        .await?;
+    Ok(())
+}
+
+/// Re-join the running lobby for a game with the current stream session (used
+/// after the Moonlight client reconnects).
+pub async fn reconnect_game(settings: &Settings, game: &Game) -> Result<(), WolfError> {
+    let configured = resolve_session_id(settings);
+    let client = build_client(settings)?;
+    let name = runner_name(&game.id);
+    let lobby = client
+        .list_lobbies()
+        .await?
+        .into_iter()
+        .find(|l| matches!(&l.runner, Runner::Docker { name: n, .. } if n == &name))
+        .ok_or(WolfError::NoLobby)?;
+    let sessions = client.list_sessions().await?;
+    let session = sessions
+        .iter()
+        .find(|s| !configured.is_empty() && s.client_id.as_deref() == Some(configured.as_str()))
+        .or_else(|| sessions.first())
+        .ok_or(WolfError::NoSession)?;
+    let moonlight_session_id = session
+        .client_id
+        .clone()
+        .filter(|id| !id.is_empty())
+        .ok_or(WolfError::NoSession)?;
+    client
+        .join_lobby(&JoinLobbyEvent {
+            lobby_id: lobby.id,
+            moonlight_session_id,
             pin: None,
         })
         .await?;
