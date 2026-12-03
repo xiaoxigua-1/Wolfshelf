@@ -5,8 +5,10 @@ ARG BASE_APP_IMAGE=ghcr.io/games-on-whales/base-app:fedora
 FROM ${BASE_APP_IMAGE}
 
 RUN dnf install -y --nogpgcheck --repofrompath 'terra,https://repos.fyralabs.com/terra$releasever' terra-release terra-gpg-keys
-RUN dnf install -y umu-launcher && \
+RUN dnf install -y umu-launcher /usr/bin/getopt && \
     dnf clean all
+
+RUN chown -R 1000:1000 ${HOME}
 
 COPY --chmod=777 docker/gamespace/scripts/startup.sh /opt/gow/startup-app.sh
 

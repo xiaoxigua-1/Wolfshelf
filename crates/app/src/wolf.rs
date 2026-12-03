@@ -218,30 +218,38 @@ fn sanitize(id: &str) -> String {
 /// Resolve what to mount and which executable to launch for a game.
 ///
 /// Returns `(host_dir, exe_relative)` where `host_dir` is mounted at
-/// `/games/<id>` and `exe_relative` (if any) becomes `TARGET_EXE`. `dir_path`
-/// is usually the game folder; if it points directly at an `.exe` its parent
-/// is mounted instead.
+/// `/games/<id>` and `exe_relative` (if any) becomes `TARGET_EXE`. This
+/// mirrors the known-good launch:
+/// `podman run -e TARGET_EXE=/games/<id>/<exe> -v <dir>:/games/<id> <image>`.
+///
+/// Paths are returned as configured and are NOT required to exist in this
+/// process: the app may itself run in a container while Wolf, on the host,
+/// performs the mount.
 fn resolve_game_launch_target(game: &Game) -> Option<(PathBuf, Option<PathBuf>)> {
     let raw = game.dir_path.trim();
     if raw.is_empty() {
         return None;
     }
     let path = Path::new(raw);
-    if !path.exists() {
-        eprintln!("[wolf] game path does not exist: {raw}");
-        return None;
-    }
+    // Legacy: `dir_path` points directly at an executable; mount its parent.
     if path.is_file() {
-        let host_dir = path.parent().map(Path::to_path_buf).unwrap_or_else(|| path.to_path_buf());
+        let host_dir = path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| path.to_path_buf());
         let exe = path.file_name().map(PathBuf::from);
         return Some((host_dir, exe));
     }
-    // Prefer the executable chosen when the game was added; otherwise detect.
+    // Otherwise `dir_path` is the game folder, mounted as-is. Prefer the
+    // executable chosen when the game was added; only auto-detect when the
+    // folder is visible locally (and nothing was chosen).
     let chosen = game.exe_path.trim();
     let exe = if !chosen.is_empty() {
         Some(PathBuf::from(chosen))
-    } else {
+    } else if path.exists() {
         crate::exe::find_best_exe(path).map(PathBuf::from)
+    } else {
+        None
     };
     Some((path.to_path_buf(), exe))
 }
