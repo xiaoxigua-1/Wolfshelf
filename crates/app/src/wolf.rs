@@ -5,11 +5,12 @@
 //! switches the stream producer to the game. The API itself lives in the
 //! `wolf-api` crate.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use wolf_api::{
-    AudioSettings, ClientBuilder, CreateLobbyRequest, JoinLobbyEvent, Runner, StopLobbyEvent,
-    VideoSettings,
+    AudioSettings, Client, ClientBuilder, CreateLobbyRequest, JoinLobbyEvent, Runner,
+    StopLobbyEvent, VideoSettings,
 };
 
 use crate::data::Game;
@@ -44,16 +45,7 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
         return Err(WolfError::MissingSession);
     }
 
-    let mut builder = ClientBuilder::new(api_base(settings));
-    match resolve_socket(settings) {
-        Some(socket) => {
-            eprintln!("[wolf] using unix socket {}", socket.display());
-            builder = builder.unix_socket(socket);
-        }
-        None => eprintln!("[wolf] using http {}", api_base(settings)),
-    }
-    let client = builder.build()?;
-
+    let client = build_client(settings)?;
     // Avoid triggering Wolf's error path (which crashes when `container create`
     // fails): only launch if the image is actually present on the host.
     if client.inspect_image(image).await.is_err() {
@@ -85,7 +77,7 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
         .find(|node| !node.trim().is_empty())
         .unwrap_or_else(|| "/dev/dri/renderD128".to_string());
 
-    let runner_name = format!("wolfshelf-{}", sanitize(&game.id));
+    let name = runner_name(&game.id);
     let container_dir = format!("/games/{}", sanitize(&game.id));
     let mut mounts = Vec::new();
     let mut env = Vec::new();
@@ -97,7 +89,7 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
         }
     }
     let runner = Runner::Docker {
-        name: runner_name.clone(),
+        name: name.clone(),
         image: image.to_string(),
         mounts,
         env,
@@ -109,7 +101,7 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
     // Remove any stale lobby for this runner first (a previous failed setup can
     // leave a broken lobby behind), then create a fresh one below.
     for lobby in client.list_lobbies().await.unwrap_or_default() {
-        if matches!(&lobby.runner, Runner::Docker { name, .. } if name == &runner_name) {
+        if matches!(&lobby.runner, Runner::Docker { name: n, .. } if n == &name) {
             let _ = client
                 .stop_lobby(&StopLobbyEvent {
                     lobby_id: lobby.id,
@@ -145,7 +137,7 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
             channel_count: session.audio_channel_count,
         },
         client_settings: session.client_settings.as_ref().map(|s| s.to_partial()),
-        runner_state_folder: format!("profile-data/{profile_id}/{runner_name}"),
+        runner_state_folder: format!("profile-data/{profile_id}/{name}"),
         runner,
     };
     let lobby_id = client.create_lobby(&request).await?;
@@ -158,6 +150,62 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
             pin: None,
         })
         .await?;
+    Ok(())
+}
+
+/// Build a Wolf client from the configured transport.
+fn build_client(settings: &Settings) -> Result<Client, WolfError> {
+    let mut builder = ClientBuilder::new(api_base(settings));
+    match resolve_socket(settings) {
+        Some(socket) => {
+            eprintln!("[wolf] using unix socket {}", socket.display());
+            builder = builder.unix_socket(socket);
+        }
+        None => eprintln!("[wolf] using http {}", api_base(settings)),
+    }
+    Ok(builder.build()?)
+}
+
+/// The docker runner name used for a game. Wolf appends `_<session>` to it.
+pub fn runner_name(game_id: &str) -> String {
+    format!("wolfshelf-{}", sanitize(game_id))
+}
+
+/// Which of `game_ids` currently have a running Wolf lobby/container.
+pub async fn running_games(
+    settings: &Settings,
+    game_ids: &[String],
+) -> Result<Vec<String>, WolfError> {
+    let client = build_client(settings)?;
+    let lobbies = client.list_lobbies().await?;
+    let running: HashSet<&str> = lobbies
+        .iter()
+        .filter_map(|lobby| match &lobby.runner {
+            Runner::Docker { name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    Ok(game_ids
+        .iter()
+        .filter(|id| running.contains(runner_name(id).as_str()))
+        .cloned()
+        .collect())
+}
+
+/// Stop the Wolf lobby (and therefore the container) for a game.
+pub async fn stop_game(settings: &Settings, game: &Game) -> Result<(), WolfError> {
+    let client = build_client(settings)?;
+    let name = runner_name(&game.id);
+    for lobby in client.list_lobbies().await? {
+        if matches!(&lobby.runner, Runner::Docker { name: n, .. } if n == &name) {
+            client
+                .stop_lobby(&StopLobbyEvent {
+                    lobby_id: lobby.id,
+                    pin: None,
+                })
+                .await?;
+        }
+    }
     Ok(())
 }
 

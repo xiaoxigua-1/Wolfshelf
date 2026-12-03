@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 use std::error::Error as _;
+use std::time::Duration;
 
 use crate::data::{self, Game, PlayStatus};
 use gpui_kit::assets::IconName;
@@ -93,7 +94,7 @@ impl LibraryView {
                 cx.notify();
             }
         }));
-        Self {
+        let mut view = Self {
             search,
             query: String::new(),
             filter: None,
@@ -105,7 +106,24 @@ impl LibraryView {
             showcase_scroll: ScrollHandle::new(),
             list_scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
-        }
+        };
+        // Status is an auto-derived view of Wolf's actual lobby/container state:
+        // sync once now and then poll, so games stopped outside the app (crash,
+        // Wolf UI, …) also clear their status.
+        view.sync_wolf_status(cx);
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(3)).await;
+                if this
+                    .update(cx, |view, cx| view.sync_wolf_status(cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+        view
     }
 
     pub fn go_home(&mut self, cx: &mut Context<Self>) {
@@ -193,49 +211,134 @@ impl LibraryView {
         });
     }
 
-    /// Start a game: launch its docker runner through the Wolf API. Play-session
-    /// recording is not implemented yet (TODO: `db::start_session`).
+    /// Start a game: launch its docker runner through the Wolf API. The
+    /// "Playing" status is only applied once Wolf confirms the lobby/container
+    /// started, so status always reflects Wolf's real state.
     fn start_game(&mut self, id: String, cx: &mut Context<Self>) {
-        self.running.insert(id.clone());
-        // Auto status: a running game is "Playing".
-        self.update_game_status(&id, PlayStatus::Playing, cx);
-
-        // Ask Wolf to start the game container in the current stream session.
-        let game = cx
+        let Some(game) = cx
             .global::<data::GameLibrary>()
             .games
             .iter()
             .find(|g| g.id == id)
-            .cloned();
-        if let Some(game) = game {
-            let settings = crate::settings::Settings::load();
-            cx.background_spawn(async move {
-                match crate::runtime::block_on(crate::wolf::start_game(&settings, &game)) {
-                    Ok(()) => {}
-                    Err(err) => {
-                        // Include the underlying cause chain (reqwest hides the
-                        // real reason behind "error sending request").
-                        let mut msg = err.to_string();
-                        let mut source = err.source();
-                        while let Some(cause) = source {
-                            msg.push_str(": ");
-                            msg.push_str(&cause.to_string());
-                            source = cause.source();
-                        }
-                        eprintln!("[wolf] failed to start game {}: {msg}", game.id);
-                    }
+            .cloned()
+        else {
+            return;
+        };
+        let game_id = game.id.clone();
+        let settings = crate::settings::Settings::load();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    crate::runtime::block_on(crate::wolf::start_game(&settings, &game))
+                })
+                .await;
+            match result {
+                Ok(()) => {
+                    let _ = this.update(cx, |view, cx| {
+                        view.running.insert(game_id.clone());
+                        view.update_game_status(&game_id, PlayStatus::Playing, cx);
+                    });
                 }
-            })
-            .detach();
-        }
+                Err(err) => {
+                    // Include the underlying cause chain (reqwest hides the
+                    // real reason behind "error sending request").
+                    let mut msg = err.to_string();
+                    let mut source = err.source();
+                    while let Some(cause) = source {
+                        msg.push_str(": ");
+                        msg.push_str(&cause.to_string());
+                        source = cause.source();
+                    }
+                    eprintln!("[wolf] failed to start game {game_id}: {msg}");
+                }
+            }
+        })
+        .detach();
     }
 
-    /// Stop a game. Stub — TODO: call `db::end_session` with the elapsed
-    /// duration and roll the playtime into the game total.
+    /// Stop a game by asking Wolf to stop its lobby (which stops the container).
     fn stop_game(&mut self, id: String, cx: &mut Context<Self>) {
-        self.running.remove(&id);
-        // Not running: no status (more statuses will come later).
-        self.update_game_status(&id, PlayStatus::Unplayed, cx);
+        let Some(game) = cx
+            .global::<data::GameLibrary>()
+            .games
+            .iter()
+            .find(|g| g.id == id)
+            .cloned()
+        else {
+            return;
+        };
+        let game_id = game.id.clone();
+        let settings = crate::settings::Settings::load();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    crate::runtime::block_on(crate::wolf::stop_game(&settings, &game))
+                })
+                .await;
+            match result {
+                Ok(()) => {
+                    let _ = this.update(cx, |view, cx| {
+                        view.running.remove(&game_id);
+                        // Not running: no status (more statuses will come later).
+                        view.update_game_status(&game_id, PlayStatus::Unplayed, cx);
+                    });
+                }
+                Err(err) => eprintln!("[wolf] failed to stop game {game_id}: {err}"),
+            }
+        })
+        .detach();
+    }
+
+    /// Query Wolf for which games currently have a running lobby/container and
+    /// reconcile `running` + the "Playing" status with it.
+    fn sync_wolf_status(&mut self, cx: &mut Context<Self>) {
+        let ids: Vec<String> = cx
+            .global::<data::GameLibrary>()
+            .games
+            .iter()
+            .map(|g| g.id.clone())
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let running = cx
+                .background_spawn(async move {
+                    let settings = crate::settings::Settings::load();
+                    crate::runtime::block_on(crate::wolf::running_games(&settings, &ids))
+                })
+                .await;
+            if let Ok(running) = running {
+                let _ = this.update(cx, |view, cx| view.apply_wolf_running(running, cx));
+            }
+        })
+        .detach();
+    }
+
+    fn apply_wolf_running(&mut self, running: Vec<String>, cx: &mut Context<Self>) {
+        let running: HashSet<String> = running.into_iter().collect();
+        let started: Vec<String> = running
+            .iter()
+            .filter(|id| !self.running.contains(*id))
+            .cloned()
+            .collect();
+        // Any game marked Playing that Wolf no longer reports as running is stale
+        // (stopped/crashed outside the app, or an old status from a prior run).
+        let stale: Vec<String> = cx
+            .global::<data::GameLibrary>()
+            .games
+            .iter()
+            .filter(|g| g.status == PlayStatus::Playing && !running.contains(&g.id))
+            .map(|g| g.id.clone())
+            .collect();
+        self.running = running;
+        for id in started {
+            self.update_game_status(&id, PlayStatus::Playing, cx);
+        }
+        for id in stale {
+            self.update_game_status(&id, PlayStatus::Unplayed, cx);
+        }
+        cx.notify();
     }
 
     pub fn set_filter(&mut self, filter: Option<PlayStatus>, cx: &mut Context<Self>) {
