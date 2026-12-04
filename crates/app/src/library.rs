@@ -1433,7 +1433,7 @@ impl LibraryView {
                 h_flex()
                     .w_full()
                     .justify_between()
-                    .items_start()
+                    .items_end()
                     .gap_4()
                     .child(
                         v_flex()
@@ -1486,7 +1486,13 @@ impl LibraryView {
                                 ),
                             ),
                     )
-                    .child(self.cover_art(game, px(113.0), px(170.0))),
+                    .child(
+                        // Cover is bottom-aligned with the action buttons and
+                        // lifts up into the banner (vnite header).
+                        div()
+                            .mt(px(-72.0))
+                            .child(self.cover_art(game, px(113.0), px(170.0))),
+                    ),
             )
             .child(
                 h_flex()
