@@ -534,6 +534,8 @@ impl LibraryView {
             let drag_title = name.clone();
             let drag_id = id.clone();
             let target_id = id.clone();
+            let drop_target_id = id.clone();
+            let weak_drop = cx.entity().downgrade();
             let row = h_flex()
                 .id(SharedString::from(format!("collection-sort-row-{id}")))
                 .w_full()
@@ -569,8 +571,33 @@ impl LibraryView {
                         title: drag_title.clone(),
                     })
                 })
-                .drag_over::<CollectionDrag>(move |style, _, _, _| {
-                    style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
+                .drag_over::<CollectionDrag>(move |style, drag, _, cx| {
+                    if drag.0 == drop_target_id {
+                        return style;
+                    }
+                    // Show which edge the dragged collection will land on:
+                    // downward drops go after the target, upward drops before.
+                    let after = weak_drop
+                        .upgrade()
+                        .map(|view| {
+                            let view = view.read(cx);
+                            let from = view
+                                .collection_sort_order
+                                .iter()
+                                .position(|id| id == &drag.0);
+                            let to = view
+                                .collection_sort_order
+                                .iter()
+                                .position(|id| id == &drop_target_id);
+                            matches!((from, to), (Some(f), Some(t)) if f < t)
+                        })
+                        .unwrap_or(false);
+                    let style = style.bg(cx.theme().drop_target);
+                    if after {
+                        style.border_b_2().border_color(cx.theme().primary)
+                    } else {
+                        style.border_t_2().border_color(cx.theme().primary)
+                    }
                 })
                 .on_drop(cx.listener(move |this, drag: &CollectionDrag, _, cx| {
                     this.move_collection_in_sort_mode(&drag.0, &target_id, cx);
