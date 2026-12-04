@@ -1556,58 +1556,47 @@ impl LibraryView {
             ),
         };
 
-        // vnite-style hero: draw the wide banner behind the header with a
-        // gradient into the page background. Falls back to no banner.
-        let header_block: AnyElement = if let Some(path) = Self::banner_path_for(game) {
+        // vnite-style hero: the wide banner sits above the header (content is
+        // pushed down), fading into the page background so the title/description
+        // are never covered.
+        let banner_block: Option<AnyElement> = Self::banner_path_for(game).map(|path| {
             let bg = cx.theme().background;
             div()
-                .relative()
                 .w_full()
+                .h(px(280.0))
+                .relative()
+                .overflow_hidden()
+                .child(img(path).w_full().h_full().object_fit(ObjectFit::Cover))
                 .child(
                     div()
                         .absolute()
                         .top_0()
                         .left_0()
                         .w_full()
-                        .h(px(320.0))
-                        .overflow_hidden()
-                        .child(
-                            img(path)
-                                .w_full()
-                                .h_full()
-                                .object_fit(ObjectFit::Cover),
-                        )
-                        .child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .left_0()
-                                .w_full()
-                                .h_full()
-                                .bg(linear_gradient(
-                                    180.0,
-                                    linear_color_stop(hsla(bg.h, bg.s, bg.l, 0.30), 0.0),
-                                    linear_color_stop(hsla(bg.h, bg.s, bg.l, 1.0), 1.0),
-                                )),
-                        ),
+                        .h_full()
+                        .bg(linear_gradient(
+                            180.0,
+                            linear_color_stop(hsla(bg.h, bg.s, bg.l, 0.0), 0.45),
+                            linear_color_stop(hsla(bg.h, bg.s, bg.l, 1.0), 1.0),
+                        )),
                 )
-                .child(header)
                 .into_any_element()
-        } else {
-            header.into_any_element()
-        };
+        });
+
+        let mut page = v_flex().w_full();
+        if let Some(banner) = banner_block {
+            page = page.child(banner);
+        }
+        page = page
+            .child(header)
+            .child(div().w_full().px_7().child(tabs))
+            .child(div().w_full().px_7().pt_4().pb_7().child(content));
 
         div()
             .id("game-detail")
             .size_full()
             .overflow_y_scroll()
-            .child(
-                v_flex()
-                    .w_full()
-                    .child(header_block)
-                    .child(div().w_full().px_7().child(tabs))
-                    .child(div().w_full().px_7().pt_4().pb_7().child(content)),
-            )
+            .child(page)
     }
 
     fn render_overview(&self, game: &Game, cx: &App) -> Div {
