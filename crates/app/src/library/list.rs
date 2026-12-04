@@ -854,7 +854,7 @@ impl LibraryView {
             )
             .content(move |_, _, cx| {
                 let mut menu = v_flex()
-                    .min_w(px(320.0))
+                    .min_w(px(420.0))
                     .max_h(px(420.0))
                     .gap_2()
                     .p_2()
@@ -905,7 +905,7 @@ impl LibraryView {
                         };
                         let checked = filters.iter().any(|f| f == &game_filter);
                         group = group.child(
-                            div().w(px(146.0)).min_w_0().child(
+                            div().w(px(128.0)).min_w_0().child(
                                 Checkbox::new(SharedString::from(format!(
                                     "nav-filter-{}-{ix}-{value}",
                                     field.id_part()
