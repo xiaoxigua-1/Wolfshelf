@@ -343,6 +343,8 @@ impl WolfshelfApp {
             let lib_filter = self.library.downgrade();
             let lib_sort = self.library.downgrade();
             let lib_home = self.library.downgrade();
+            let lib_select = self.library.downgrade();
+            let selecting = library.selecting;
 
             let filter_menu = Popover::new("filter-menu")
                 .trigger(
@@ -428,7 +430,29 @@ impl WolfshelfApp {
                         }),
                 )
                 .child(filter_menu)
-                .child(sort_menu);
+                .child(sort_menu)
+                .child(
+                    Button::new("select-mode")
+                        .ghost()
+                        .icon(IconName::Check)
+                        .tooltip(if selecting {
+                            "Exit selection"
+                        } else {
+                            "Select games"
+                        })
+                        .toggled(selecting)
+                        .on_click(move |_, _, cx| {
+                            if let Some(lib) = lib_select.upgrade() {
+                                lib.update(cx, |lib, cx| {
+                                    if lib.selecting {
+                                        lib.cancel_selection(cx)
+                                    } else {
+                                        lib.start_selection(cx)
+                                    }
+                                });
+                            }
+                        }),
+                );
         }
 
         // Draggable spacer (window move region).

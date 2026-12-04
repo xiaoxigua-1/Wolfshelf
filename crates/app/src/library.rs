@@ -8,7 +8,7 @@ use std::time::Duration;
 use crate::data::{self, Game, PlayStatus};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    ActiveTheme, Icon, Sizable as _, StyledExt,
+    ActiveTheme, Disableable as _, Icon, Sizable as _, StyledExt,
     button::{Button, ButtonVariants as _},
     chart::BarChart,
     calendar::Date,
@@ -20,6 +20,7 @@ use gpui_kit::component::{
     scroll::ScrollableElement as _,
     WindowExt as _,
     menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
+    popover::Popover,
     resizable::{h_resizable, resizable_panel},
     tab::{Tab, TabBar},
     tooltip::Tooltip,
@@ -93,6 +94,9 @@ pub struct LibraryView {
     pub filter: Option<PlayStatus>,
     pub sort: SortBy,
     pub selected: Option<String>,
+    /// Batch-selection mode (checkbox overlays on rows/posters).
+    pub selecting: bool,
+    pub selection: HashSet<String>,
     pub detail_tab: usize,
     pub running: HashSet<String>,
     /// In-progress play sessions (game id -> session row + start time).
@@ -164,6 +168,8 @@ impl LibraryView {
             filter: None,
             sort: SortBy::Name,
             selected: None,
+            selecting: false,
+            selection: HashSet::new(),
             detail_tab: 0,
             running: HashSet::new(),
             sessions: HashMap::new(),
@@ -930,6 +936,98 @@ impl LibraryView {
         cx.notify();
     }
 
+    pub fn start_selection(&mut self, cx: &mut Context<Self>) {
+        self.selecting = true;
+        self.selection.clear();
+        cx.notify();
+    }
+
+    pub fn cancel_selection(&mut self, cx: &mut Context<Self>) {
+        self.selecting = false;
+        self.selection.clear();
+        cx.notify();
+    }
+
+    fn toggle_selected(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !self.selection.remove(id) {
+            self.selection.insert(id.to_string());
+        }
+        cx.notify();
+    }
+
+    fn select_all_visible(&mut self, cx: &mut Context<Self>) {
+        self.selection = self
+            .visible_games(cx)
+            .into_iter()
+            .map(|game| game.id)
+            .collect();
+        cx.notify();
+    }
+
+    fn add_selected_to_collection(&mut self, collection_id: String, cx: &mut Context<Self>) {
+        let ids: Vec<String> = self.selection.iter().cloned().collect();
+        for id in ids {
+            self.add_game_to_collection(id, collection_id.clone(), cx);
+        }
+        self.selection.clear();
+        self.selecting = false;
+        cx.notify();
+    }
+
+    fn confirm_delete_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let count = self.selection.len();
+        if count == 0 {
+            return;
+        }
+        let ids: Vec<String> = self.selection.iter().cloned().collect();
+        let weak = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let ids = ids.clone();
+            let weak = weak.clone();
+            alert
+                .title(format!(
+                    "Delete {count} game{}?",
+                    if count == 1 { "" } else { "s" }
+                ))
+                .description("This removes the selected games and their play history.")
+                .confirm()
+                .ok_text("Delete")
+                .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
+                .on_ok(move |_, _, cx| {
+                    let pool = cx.global::<crate::db::Database>().0.clone();
+                    let ids_bg = ids.clone();
+                    cx.background_spawn(async move {
+                        for id in ids_bg {
+                            if let Err(err) =
+                                crate::runtime::block_on(crate::db::delete_game(&pool, &id))
+                            {
+                                log::error!("failed to delete game {id}: {err}");
+                            }
+                        }
+                    })
+                    .detach();
+                    for id in &ids {
+                        data::GameLibrary::remove(cx, id);
+                    }
+                    if let Some(view) = weak.upgrade() {
+                        view.update(cx, |view, cx| {
+                            if view
+                                .selected
+                                .as_ref()
+                                .is_some_and(|id| ids.contains(id))
+                            {
+                                view.selected = None;
+                            }
+                            view.selection.clear();
+                            view.selecting = false;
+                            cx.notify();
+                        });
+                    }
+                    true
+                })
+        });
+    }
+
     /// Add a game to a collection (memory + DB).
     fn add_game_to_collection(
         &mut self,
@@ -1070,6 +1168,8 @@ impl LibraryView {
 
     fn poster(&self, game: &Game, big: bool, cx: &mut Context<Self>) -> Div {
         let id = game.id.clone();
+        let selecting = self.selecting;
+        let is_selection = self.selection.contains(&id);
         let menu_id = id.clone();
         let menu_game = game.clone();
         let menu_running = self.running.contains(&id);
@@ -1120,12 +1220,40 @@ impl LibraryView {
                     .border_2()
                     .border_color(gpui_kit::transparent_black())
                     .hover(|s| s.border_color(cx.theme().primary))
+                    .when(is_selection, |s| s.border_color(cx.theme().primary))
                     .cursor_pointer()
                     .flex()
                     .items_center()
                     .justify_center()
                     .child(art)
-                    .when(menu_running, |s| {
+                    .when(selecting, |s| {
+                        s.child(
+                            div()
+                                .absolute()
+                                .top_2()
+                                .left_2()
+                                .size(px(22.0))
+                                .rounded(px(6.0))
+                                .border_2()
+                                .border_color(hsla(0.0, 0.0, 1.0, 0.8))
+                                .bg(if is_selection {
+                                    cx.theme().primary
+                                } else {
+                                    hsla(0.0, 0.0, 0.0, 0.55)
+                                })
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .when(is_selection, |s| {
+                                    s.child(
+                                        Icon::new(IconName::Check)
+                                            .size(px(14.0))
+                                            .text_color(hsla(0.0, 0.0, 1.0, 1.0)),
+                                    )
+                                }),
+                        )
+                    })
+                    .when(menu_running && !selecting, |s| {
                         // Wolf-UI style play button, shown only while the game is
                         // running: click to reconnect into the live stream.
                         s.child(
@@ -1162,7 +1290,11 @@ impl LibraryView {
                         )
                     })
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.select_game(&id, window, cx)
+                        if this.selecting {
+                            this.toggle_selected(&id, cx);
+                        } else {
+                            this.select_game(&id, window, cx)
+                        }
                     }))
                     .context_menu(move |menu, window, cx| {
                         let collections: Vec<(String, String)> = cx
@@ -1196,6 +1328,120 @@ impl LibraryView {
                     .font_medium()
                     .truncate()
                     .child(game.title.clone()),
+            )
+    }
+
+    fn render_selection_bar(&self, cx: &mut Context<Self>) -> Div {
+        let count = self.selection.len();
+        let collections: Vec<(String, String)> = cx
+            .global::<data::GameLibrary>()
+            .collections
+            .iter()
+            .map(|c| (c.id.clone(), c.name.clone()))
+            .collect();
+        let hover_bg = cx.theme().secondary;
+        let weak_add = cx.entity().downgrade();
+        let add_menu = Popover::new("batch-collection")
+            .trigger(
+                Button::new("batch-add")
+                    .outline()
+                    .label("Add to collection")
+                    .disabled(count == 0),
+            )
+            .content(move |_, _, _| {
+                let mut menu = v_flex().min_w(px(180.0)).gap_1();
+                menu = menu.child(
+                    div()
+                        .px_2()
+                        .pt_1()
+                        .text_xs()
+                        .opacity(0.6)
+                        .child("Collections"),
+                );
+                if collections.is_empty() {
+                    menu.child(
+                        div()
+                            .px_2()
+                            .py_1()
+                            .text_sm()
+                            .opacity(0.6)
+                            .child("No collections yet"),
+                    )
+                } else {
+                    for (cid, name) in collections.iter().cloned() {
+                        let weak = weak_add.clone();
+                        menu = menu.child(
+                            div()
+                                .id(SharedString::from(format!("batch-add-{cid}")))
+                                .px_2()
+                                .py_1p5()
+                                .rounded(px(6.0))
+                                .text_sm()
+                                .cursor_pointer()
+                                .hover(move |s| s.bg(hover_bg))
+                                .child(name)
+                                .on_click(move |_, _, cx| {
+                                    if let Some(view) = weak.upgrade() {
+                                        view.update(cx, |view, cx| {
+                                            view.add_selected_to_collection(cid.clone(), cx)
+                                        });
+                                    }
+                                }),
+                        );
+                    }
+                    menu
+                }
+            });
+        let weak_all = cx.entity().downgrade();
+        let weak_delete = cx.entity().downgrade();
+        let weak_cancel = cx.entity().downgrade();
+
+        h_flex()
+            .h(px(44.0))
+            .flex_shrink_0()
+            .items_center()
+            .gap_2()
+            .px_5()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(
+                div()
+                    .text_sm()
+                    .font_semibold()
+                    .child(format!("{count} selected")),
+            )
+            .child(
+                Button::new("batch-select-all")
+                    .ghost()
+                    .label("Select all")
+                    .on_click(move |_, _, cx| {
+                        if let Some(view) = weak_all.upgrade() {
+                            view.update(cx, |view, cx| view.select_all_visible(cx));
+                        }
+                    }),
+            )
+            .child(div().flex_1())
+            .child(add_menu)
+            .child(
+                Button::new("batch-delete")
+                    .danger()
+                    .label("Delete")
+                    .disabled(count == 0)
+                    .on_click(move |_, window, cx| {
+                        if let Some(view) = weak_delete.upgrade() {
+                            view.update(cx, |view, cx| view.confirm_delete_selected(window, cx));
+                        }
+                    }),
+            )
+            .child(
+                Button::new("batch-cancel")
+                    .ghost()
+                    .label("Cancel")
+                    .on_click(move |_, _, cx| {
+                        if let Some(view) = weak_cancel.upgrade() {
+                            view.update(cx, |view, cx| view.cancel_selection(cx));
+                        }
+                    }),
             )
     }
 
@@ -1723,6 +1969,8 @@ impl LibraryView {
                 ListEntry::Row(game) => {
                     let id = game.id.clone();
                     let selected = self.selected.as_deref() == Some(id.as_str());
+                    let selecting = self.selecting;
+                    let is_selection = self.selection.contains(&id);
                     let running = self.running.contains(&id);
                     let membership = membership_all.get(&id).cloned().unwrap_or_default();
                     let drag_title = game.title.clone();
@@ -1737,6 +1985,36 @@ impl LibraryView {
                         .cursor_pointer()
                         .hover(|s| s.bg(cx.theme().secondary))
                         .when(selected, |s| s.bg(cx.theme().secondary))
+                        .when(is_selection, |s| s.bg(cx.theme().secondary))
+                        .when(selecting, |s| {
+                            s.child(
+                                div()
+                                    .size(px(16.0))
+                                    .flex_shrink_0()
+                                    .rounded(px(4.0))
+                                    .border_1()
+                                    .border_color(if is_selection {
+                                        cx.theme().primary
+                                    } else {
+                                        cx.theme().border
+                                    })
+                                    .bg(if is_selection {
+                                        cx.theme().primary
+                                    } else {
+                                        gpui_kit::transparent_black()
+                                    })
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .when(is_selection, |s| {
+                                        s.child(
+                                            Icon::new(IconName::Check)
+                                                .size(px(11.0))
+                                                .text_color(hsla(0.0, 0.0, 1.0, 1.0)),
+                                        )
+                                    }),
+                            )
+                        })
                         .on_drag(GameDrag(id.clone()), move |_, _, _, cx| {
                             cx.new(|_| GameDragPreview {
                                 title: drag_title.clone(),
@@ -1776,7 +2054,11 @@ impl LibraryView {
                             s.child(Icon::new(icon).size(px(14.0)).text_color(color))
                         })
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            this.select_game(&id, window, cx)
+                            if this.selecting {
+                                this.toggle_selected(&id, cx);
+                            } else {
+                                this.select_game(&id, window, cx)
+                            }
                         }));
                     if selected {
                         row = row.font_semibold();
@@ -2725,13 +3007,23 @@ impl Render for LibraryView {
                 .cloned()
         });
 
-        let content = match &selected {
-            Some(game) => {
-                let game = game.clone();
-                self.render_detail(&game, cx)
+        let content: AnyElement = if self.selecting {
+            self.render_showcase(cx).into_any_element()
+        } else {
+            match &selected {
+                Some(game) => {
+                    let game = game.clone();
+                    self.render_detail(&game, cx).into_any_element()
+                }
+                None => self.render_showcase(cx).into_any_element(),
             }
-            None => self.render_showcase(cx),
         };
+
+        let mut right = v_flex().size_full();
+        if self.selecting {
+            right = right.child(self.render_selection_bar(cx));
+        }
+        right = right.child(div().flex_1().min_h_0().overflow_hidden().child(content));
 
         h_resizable("library-split")
             .child(
@@ -2740,6 +3032,6 @@ impl Render for LibraryView {
                     .size_range(px(0.0)..px(400.0))
                     .child(self.render_list(cx)),
             )
-            .child(resizable_panel().child(content))
+            .child(resizable_panel().child(right))
     }
 }
