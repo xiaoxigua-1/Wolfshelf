@@ -866,6 +866,67 @@ impl LibraryView {
             .update(cx, |state, cx| state.set_date(Date::Single(None), window, cx));
         self.record_min_input
             .update(cx, |state, cx| state.set_value("", window, cx));
+
+        // Default the Record chart range to the game's recorded history.
+        let handle = window.window_handle();
+        let pool = cx.global::<crate::db::Database>().0.clone();
+        let gid = id.to_string();
+        let gid_check = gid.clone();
+        let start_picker = self.record_start_picker.clone();
+        let end_picker = self.record_end_picker.clone();
+        cx.spawn(async move |this, cx| {
+            let range = cx
+                .background_spawn(async move {
+                    crate::runtime::block_on(crate::db::session_date_range(&pool, &gid))
+                })
+                .await;
+            let Ok((start_raw, end_raw)) = range else {
+                return;
+            };
+            let start_str = start_raw
+                .as_deref()
+                .and_then(parse_local_date)
+                .map(|date| date.format("%Y-%m-%d").to_string())
+                .unwrap_or_default();
+            let end_str = end_raw
+                .as_deref()
+                .and_then(parse_local_date)
+                .map(|date| date.format("%Y-%m-%d").to_string())
+                .unwrap_or_default();
+            let start_date = start_str.parse::<jiff::civil::Date>().ok();
+            let end_date = end_str.parse::<jiff::civil::Date>().ok();
+
+            let applied = this
+                .update(cx, |view, cx| {
+                    if view.selected.as_deref() != Some(gid_check.as_str()) {
+                        return false;
+                    }
+                    view.record_start = start_str;
+                    view.record_end = end_str;
+                    cx.notify();
+                    true
+                })
+                .unwrap_or(false);
+            if !applied {
+                return;
+            }
+
+            if let Some(date) = start_date {
+                let _ = cx.update_window(handle, move |_, window, cx| {
+                    let _ = start_picker.update(cx, |state, cx| {
+                        state.set_date(Date::Single(Some(date)), window, cx)
+                    });
+                });
+            }
+            if let Some(date) = end_date {
+                let _ = cx.update_window(handle, move |_, window, cx| {
+                    let _ = end_picker.update(cx, |state, cx| {
+                        state.set_date(Date::Single(Some(date)), window, cx)
+                    });
+                });
+            }
+        })
+        .detach();
         cx.notify();
     }
 
@@ -2520,6 +2581,13 @@ struct RecordChartPoint {
 
 fn format_chart_minutes(minutes: f64) -> String {
     format_duration((minutes * 60.0).round() as i64)
+}
+
+/// Local date of an RFC3339 timestamp.
+fn parse_local_date(raw: &str) -> Option<chrono::NaiveDate> {
+    chrono::DateTime::parse_from_rfc3339(raw)
+        .ok()
+        .map(|dt| dt.with_timezone(&chrono::Local).date_naive())
 }
 
 /// Human-readable session duration.

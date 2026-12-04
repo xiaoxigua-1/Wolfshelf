@@ -429,6 +429,21 @@ pub async fn open_sessions(pool: &SqlitePool) -> Result<Vec<PlaySession>, sqlx::
         .collect())
 }
 
+/// First and last recorded session timestamps for a game (RFC3339).
+pub async fn session_date_range(
+    pool: &SqlitePool,
+    game_id: &str,
+) -> Result<(Option<String>, Option<String>), sqlx::Error> {
+    let row: (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT MIN(started_at), MAX(started_at) FROM play_sessions
+         WHERE game_id = ?1 AND duration_secs > 0",
+    )
+    .bind(game_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(row)
+}
+
 pub async fn sessions_for_game(
     pool: &SqlitePool,
     game_id: &str,
@@ -532,6 +547,11 @@ mod tests {
             let sessions = sessions_for_game(&pool, "g1").await.unwrap();
             assert_eq!(sessions.len(), 2);
             assert_eq!(sessions.iter().map(|s| s.duration_secs).sum::<i64>(), 5400);
+
+            let (start, end) = session_date_range(&pool, "g1").await.unwrap();
+            assert!(start.is_some() && end.is_some());
+            let (none_start, none_end) = session_date_range(&pool, "missing").await.unwrap();
+            assert!(none_start.is_none() && none_end.is_none());
         });
     }
 
