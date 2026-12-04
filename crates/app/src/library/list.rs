@@ -390,18 +390,16 @@ impl LibraryView {
                     this.toggle_wall_group(key_for_click.clone(), cx)
                 }));
 
-        let mut header = h_flex()
+        let group_name = SharedString::from(format!("wall-head-{key}"));
+        let header = h_flex()
             .id(SharedString::from(format!("wall-head-{key}")))
+            .group(group_name.clone())
             .items_center()
             .gap_3()
-            .child(lead)
-            .child(
-                div()
-                    .flex_1()
-                    .border_t_1()
-                    .border_dashed()
-                    .border_color(cx.theme().border),
-            );
+            .px_1()
+            .rounded(px(4.0))
+            .hover(|s| s.bg(cx.theme().secondary))
+            .child(lead);
 
         let Some(cid) = collection_id else {
             return header.into_any_element();
@@ -420,7 +418,7 @@ impl LibraryView {
             .trigger(
                 Button::new(SharedString::from(format!("wall-sort-btn-{cid}")))
                     .ghost()
-                    .icon(IconName::ArrowUpDown)
+                    .label(t!("sort.current", sort = sort.label()).to_uppercase())
                     .tooltip(t!("sort.tooltip", sort = sort.label()).to_string()),
             )
             .content(move |_, _, cx| {
@@ -455,12 +453,40 @@ impl LibraryView {
                 menu
             });
 
+        // Remaining space doubles as the drag affordance: hovering the row
+        // reveals a hamburger, and the whole header is draggable.
+        let drag_hint = div()
+            .id(SharedString::from(format!("wall-drag-hint-{key}")))
+            .flex_1()
+            .h(px(20.0))
+            .flex()
+            .items_center()
+            .justify_end()
+            .opacity(0.0)
+            .group_hover(group_name, |s| s.opacity(1.0))
+            .cursor_pointer()
+            .tooltip(|window, cx| {
+                Tooltip::new(t!("collection.drag_hint").to_string()).build(window, cx)
+            })
+            .on_click(cx.listener(|this, _, _, cx| this.start_collection_sort_mode(cx)))
+            .child(
+                Icon::new(IconName::Menu)
+                    .size(px(14.0))
+                    .text_color(cx.theme().muted_foreground),
+            );
+
         let drag_title = label;
         let cid_drag = cid.clone();
         let cid_drop = cid;
+        let mode_weak = cx.entity().downgrade();
         header
             .child(sort_menu)
+            .child(drag_hint)
+            .cursor_grab()
             .on_drag(CollectionDrag(cid_drag), move |_, _, _, cx| {
+                if let Some(view) = mode_weak.upgrade() {
+                    view.update(cx, |view, cx| view.start_collection_sort_mode(cx));
+                }
                 cx.new(|_| GameDragPreview {
                     title: drag_title.clone(),
                 })
@@ -469,8 +495,144 @@ impl LibraryView {
                 style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
             })
             .on_drop(cx.listener(move |this, drag: &CollectionDrag, _, cx| {
-                this.reorder_collection(drag.0.clone(), cid_drop.clone(), cx);
+                this.drop_collection(drag.0.clone(), cid_drop.clone(), cx);
             }))
+            .into_any_element()
+    }
+
+    /// Full-width collection reorder mode: only collection rows are shown,
+    /// reordered locally until "Done" persists the new order.
+    pub(super) fn render_collection_sort(&self, cx: &mut Context<Self>) -> AnyElement {
+        let collections: Vec<(String, String, usize)> = {
+            let store = cx.global::<data::GameLibrary>();
+            self.collection_sort_order
+                .iter()
+                .filter_map(|id| {
+                    let col = store.collections.iter().find(|c| &c.id == id)?;
+                    let count = store
+                        .membership
+                        .values()
+                        .filter(|set| set.contains(id))
+                        .count();
+                    Some((col.id.clone(), col.name.clone(), count))
+                })
+                .collect()
+        };
+
+        let mut rows = v_flex().w_full().gap_1();
+        for (id, name, count) in collections {
+            let drag_title = name.clone();
+            let drag_id = id.clone();
+            let target_id = id.clone();
+            rows = rows.child(
+                h_flex()
+                    .id(SharedString::from(format!("collection-sort-row-{id}")))
+                    .w_full()
+                    .items_center()
+                    .gap_3()
+                    .px_3()
+                    .py_2()
+                    .rounded(px(6.0))
+                    .bg(cx.theme().secondary)
+                    .cursor_grab()
+                    .hover(|s| s.bg(cx.theme().secondary_hover))
+                    .child(
+                        Icon::new(IconName::Menu)
+                            .size(px(15.0))
+                            .text_color(cx.theme().muted_foreground),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_sm()
+                            .font_semibold()
+                            .child(name),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(format!("{count}")),
+                    )
+                    .on_drag(CollectionDrag(drag_id), move |_, _, _, cx| {
+                        cx.new(|_| GameDragPreview {
+                            title: drag_title.clone(),
+                        })
+                    })
+                    .drag_over::<CollectionDrag>(move |style, _, _, _| {
+                        style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
+                    })
+                    .on_drop(cx.listener(move |this, drag: &CollectionDrag, _, cx| {
+                        this.move_collection_in_sort_mode(&drag.0, &target_id, cx);
+                    })),
+            );
+        }
+
+        let weak_cancel = cx.entity().downgrade();
+        let weak_done = cx.entity().downgrade();
+        let header = h_flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_2xl()
+                            .font_bold()
+                            .child(t!("collection.sort_title")),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(t!("collection.drag_hint")),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        Button::new("collection-sort-cancel")
+                            .ghost()
+                            .label(t!("common.cancel"))
+                            .on_click(move |_, _, cx| {
+                                if let Some(view) = weak_cancel.upgrade() {
+                                    view.update(cx, |view, cx| {
+                                        view.cancel_collection_sort_mode(cx)
+                                    });
+                                }
+                            }),
+                    )
+                    .child(
+                        Button::new("collection-sort-done")
+                            .primary()
+                            .label(t!("common.done"))
+                            .on_click(move |_, _, cx| {
+                                if let Some(view) = weak_done.upgrade() {
+                                    view.update(cx, |view, cx| {
+                                        view.finish_collection_sort_mode(cx)
+                                    });
+                                }
+                            }),
+                    ),
+            );
+
+        v_flex()
+            .size_full()
+            .p_6()
+            .gap_4()
+            .child(header)
+            .child(
+                div()
+                    .id("collection-sort-list")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(rows),
+            )
             .into_any_element()
     }
 
@@ -837,23 +999,46 @@ impl LibraryView {
                             .child(t!("collection.title")),
                     )
                     .child(
-                        div()
-                            .id("nav-new-collection")
-                            .px_2()
-                            .py_0p5()
-                            .rounded_full()
-                            .text_xs()
-                            .cursor_pointer()
-                            .text_color(cx.theme().muted_foreground)
-                            .hover(|s| s.text_color(cx.theme().primary))
-                            .child(t!("collection.new_button"))
-                            .on_click(move |_, window, cx| {
-                                if let Some(view) = this_weak.upgrade() {
-                                    view.update(cx, |v, cx| {
-                                        v.prompt_new_collection(None, window, cx)
-                                    });
-                                }
-                            }),
+                        h_flex()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .id("nav-sort-collections")
+                                    .px_1()
+                                    .py_0p5()
+                                    .rounded(px(4.0))
+                                    .cursor_pointer()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .hover(|s| s.text_color(cx.theme().primary))
+                                    .tooltip(|window, cx| {
+                                        Tooltip::new(t!("collection.sort_title").to_string())
+                                            .build(window, cx)
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.start_collection_sort_mode(cx)
+                                    }))
+                                    .child(Icon::new(IconName::Menu).size(px(14.0))),
+                            )
+                            .child(
+                                div()
+                                    .id("nav-new-collection")
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_full()
+                                    .text_xs()
+                                    .cursor_pointer()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .hover(|s| s.text_color(cx.theme().primary))
+                                    .child(t!("collection.new_button"))
+                                    .on_click(move |_, window, cx| {
+                                        if let Some(view) = this_weak.upgrade() {
+                                            view.update(cx, |v, cx| {
+                                                v.prompt_new_collection(None, window, cx)
+                                            });
+                                        }
+                                    }),
+                            ),
                     ),
             );
         }
@@ -905,12 +1090,16 @@ impl LibraryView {
                                 this.add_game_to_collection(drag.0.clone(), cid_drop.clone(), cx);
                             }));
 
-                        // Drag the header itself to reorder collections.
+                        // Drag the header itself to enter collection sort mode.
                         let drag_title = label.clone();
                         let cid_drag = cid.clone();
                         let cid_col_drop = cid.clone();
+                        let mode_weak = cx.entity().downgrade();
                         header = header
                             .on_drag(CollectionDrag(cid_drag), move |_, _, _, cx| {
+                                if let Some(view) = mode_weak.upgrade() {
+                                    view.update(cx, |view, cx| view.start_collection_sort_mode(cx));
+                                }
                                 cx.new(|_| GameDragPreview {
                                     title: drag_title.clone(),
                                 })
@@ -919,7 +1108,7 @@ impl LibraryView {
                                 style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
                             })
                             .on_drop(cx.listener(move |this, drag: &CollectionDrag, _, cx| {
-                                this.reorder_collection(drag.0.clone(), cid_col_drop.clone(), cx);
+                                this.drop_collection(drag.0.clone(), cid_col_drop.clone(), cx);
                             }));
 
                         let this_weak = cx.entity().downgrade();

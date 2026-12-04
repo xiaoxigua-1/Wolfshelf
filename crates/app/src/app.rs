@@ -622,8 +622,14 @@ impl Render for WolfshelfApp {
             }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 if event.keystroke.key == "escape" && this.page == Page::Library {
-                    let selecting = this.library.read(cx).selecting;
-                    if selecting {
+                    let (sorting, selecting) = {
+                        let library = this.library.read(cx);
+                        (library.collection_sort_mode, library.selecting)
+                    };
+                    if sorting {
+                        this.library
+                            .update(cx, |library, cx| library.cancel_collection_sort_mode(cx));
+                    } else if selecting {
                         this.library
                             .update(cx, |library, cx| library.cancel_selection(cx));
                     }

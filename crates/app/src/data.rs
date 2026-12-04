@@ -263,6 +263,24 @@ impl GameLibrary {
         }
         cx.refresh_windows();
     }
+
+    /// Apply a complete collection order (used when finishing the sort mode).
+    pub fn apply_collection_order(cx: &mut gpui_kit::App, ids: &[String]) {
+        let store = cx.global_mut::<Self>();
+        let mut remaining = std::mem::take(&mut store.collections);
+        let mut ordered = Vec::with_capacity(remaining.len());
+        for id in ids {
+            if let Some(pos) = remaining.iter().position(|c| &c.id == id) {
+                ordered.push(remaining.remove(pos));
+            }
+        }
+        ordered.append(&mut remaining);
+        for (ix, collection) in ordered.iter_mut().enumerate() {
+            collection.sort = ix as i64;
+        }
+        store.collections = ordered;
+        cx.refresh_windows();
+    }
 }
 
 pub fn hue(h: f32) -> Hsla {

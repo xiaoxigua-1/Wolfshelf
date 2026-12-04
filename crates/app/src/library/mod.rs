@@ -201,6 +201,9 @@ pub struct LibraryView {
     collapsed: HashSet<String>,
     /// Collapsed group keys on the game wall (independent of the nav).
     wall_collapsed: HashSet<String>,
+    /// Full-screen collection reorder mode and its working order.
+    pub collection_sort_mode: bool,
+    collection_sort_order: Vec<String>,
     showcase_scroll: ScrollHandle,
     list_scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
@@ -271,6 +274,8 @@ impl LibraryView {
             syncing: false,
             collapsed: HashSet::new(),
             wall_collapsed: HashSet::new(),
+            collection_sort_mode: false,
+            collection_sort_order: Vec::new(),
             showcase_scroll: ScrollHandle::new(),
             list_scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
@@ -388,7 +393,9 @@ impl Render for LibraryView {
                 .cloned()
         });
 
-        let content: AnyElement = if self.selecting {
+        let content: AnyElement = if self.collection_sort_mode {
+            self.render_collection_sort(cx)
+        } else if self.selecting {
             self.render_showcase(window, cx).into_any_element()
         } else {
             match &selected {
@@ -401,7 +408,7 @@ impl Render for LibraryView {
         };
 
         let mut right = v_flex().size_full();
-        if self.selecting {
+        if self.selecting && !self.collection_sort_mode {
             right = right.child(self.render_selection_bar(cx));
         }
         right = right.child(div().flex_1().min_h_0().overflow_hidden().child(content));

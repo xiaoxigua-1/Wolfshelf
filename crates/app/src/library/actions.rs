@@ -610,6 +610,85 @@ impl LibraryView {
         .detach();
         cx.notify();
     }
+
+    /// Drop handler for a dragged collection: reorders in the working list
+    /// while sort mode is active, otherwise persists immediately.
+    pub(super) fn drop_collection(
+        &mut self,
+        dragged: String,
+        target: String,
+        cx: &mut Context<Self>,
+    ) {
+        if self.collection_sort_mode {
+            self.move_collection_in_sort_mode(&dragged, &target, cx);
+        } else {
+            self.reorder_collection(dragged, target, cx);
+        }
+    }
+
+    /// Enter the dedicated collection reorder mode.
+    pub(super) fn start_collection_sort_mode(&mut self, cx: &mut Context<Self>) {
+        self.collection_sort_order = cx
+            .global::<data::GameLibrary>()
+            .collections
+            .iter()
+            .map(|c| c.id.clone())
+            .collect();
+        self.collection_sort_mode = true;
+        cx.notify();
+    }
+
+    /// Reorder the working list while in collection sort mode (not persisted
+    /// until Done is pressed).
+    pub(super) fn move_collection_in_sort_mode(
+        &mut self,
+        dragged: &str,
+        target: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(from) = self
+            .collection_sort_order
+            .iter()
+            .position(|id| id == dragged)
+        else {
+            return;
+        };
+        let Some(to) = self
+            .collection_sort_order
+            .iter()
+            .position(|id| id == target)
+        else {
+            return;
+        };
+        if from == to {
+            return;
+        }
+        let item = self.collection_sort_order.remove(from);
+        self.collection_sort_order
+            .insert(to.min(self.collection_sort_order.len()), item);
+        cx.notify();
+    }
+
+    /// Persist the working collection order and leave sort mode.
+    pub(super) fn finish_collection_sort_mode(&mut self, cx: &mut Context<Self>) {
+        let ids = self.collection_sort_order.clone();
+        data::GameLibrary::apply_collection_order(cx, &ids);
+        let pool = cx.global::<crate::db::Database>().0.clone();
+        cx.background_spawn(async move {
+            let _ = crate::runtime::block_on(crate::db::reorder_collections(&pool, &ids));
+        })
+        .detach();
+        self.collection_sort_mode = false;
+        self.collection_sort_order.clear();
+        cx.notify();
+    }
+
+    /// Leave sort mode without saving.
+    pub(crate) fn cancel_collection_sort_mode(&mut self, cx: &mut Context<Self>) {
+        self.collection_sort_mode = false;
+        self.collection_sort_order.clear();
+        cx.notify();
+    }
 }
 
 fn reconcile_sessions(
