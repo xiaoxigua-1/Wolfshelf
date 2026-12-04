@@ -1,11 +1,12 @@
 //! Library list, showcase poster wall, selection bar, and drag & drop.
 
 use super::*;
+use crate::app::menu_item;
 use crate::data::{self, Game, PlayStatus};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    ActiveTheme, Icon, StyledExt, button::Button, h_flex, menu::PopupMenuItem, popover::Popover,
-    tooltip::Tooltip, v_flex,
+    ActiveTheme, Icon, StyledExt, button::Button, h_flex, input::Input, menu::PopupMenuItem,
+    popover::Popover, tooltip::Tooltip, v_flex,
 };
 use rust_i18n::t;
 
@@ -492,6 +493,174 @@ impl LibraryView {
     /// Build the shared per-game context menu used by the list row, the poster
     /// and the detail page's "⋮" button, so all three stay in sync (vnite
     /// GameNavCM: Start/Stop → Collections → manage → separator → delete).
+    /// Filter and sort controls live at the top of the library nav instead of
+    /// above the game wall.
+    fn render_library_controls(&self, cx: &mut Context<Self>) -> Div {
+        let filter = self.filter.clone();
+        let sort = self.sort;
+        let this = cx.entity().downgrade();
+        let hover_bg = cx.theme().secondary;
+
+        let mut developers = std::collections::BTreeSet::new();
+        let mut sources = std::collections::BTreeSet::new();
+        let mut tags = std::collections::BTreeSet::new();
+        for game in &cx.global::<data::GameLibrary>().games {
+            if !game.developer.trim().is_empty() {
+                developers.insert(game.developer.clone());
+            }
+            if !game.source.trim().is_empty() {
+                sources.insert(game.source.clone());
+            }
+            for tag in &game.tags {
+                if !tag.trim().is_empty() {
+                    tags.insert(tag.clone());
+                }
+            }
+        }
+
+        let filter_for_menu = filter.clone();
+        let weak_filter = this.clone();
+        let filter_menu = Popover::new("nav-filter-menu")
+            .trigger(
+                Button::new("nav-filter")
+                    .ghost()
+                    .icon(IconName::ListFilter)
+                    .tooltip(match &filter {
+                        Some(f) => t!("filter.active", field = f.field.label(), value = f.value)
+                            .to_string(),
+                        None => t!("filter.tooltip").to_string(),
+                    })
+                    .toggled(filter.is_some()),
+            )
+            .content(move |_, _, cx| {
+                let mut menu = v_flex()
+                    .min_w(px(230.0))
+                    .max_h(px(360.0))
+                    .gap_1()
+                    .overflow_y_scrollbar();
+                let lib = weak_filter.clone();
+                menu = menu.child(menu_item(
+                    "nav-filter-all",
+                    t!("filter.all"),
+                    cx,
+                    move |_, cx| {
+                        if let Some(lib) = lib.upgrade() {
+                            lib.update(cx, |l, cx| l.set_filter(None, cx));
+                        }
+                    },
+                ));
+                for (field, values) in [
+                    (FilterField::Developer, &developers),
+                    (FilterField::Source, &sources),
+                    (FilterField::Tag, &tags),
+                ] {
+                    if values.is_empty() {
+                        continue;
+                    }
+                    menu = menu.child(
+                        div()
+                            .px_2()
+                            .pt_1()
+                            .text_xs()
+                            .opacity(0.6)
+                            .child(field.label()),
+                    );
+                    for value in values {
+                        let lib = weak_filter.clone();
+                        let game_filter = GameFilter {
+                            field,
+                            value: value.clone(),
+                        };
+                        let active = filter_for_menu.as_ref() == Some(&game_filter);
+                        let mut item = div()
+                            .id(SharedString::from(format!(
+                                "nav-filter-{}-{value}",
+                                field.id_part()
+                            )))
+                            .px_2()
+                            .py_1()
+                            .rounded(px(6.0))
+                            .text_sm()
+                            .cursor_pointer();
+                        if active {
+                            item = item.bg(hover_bg);
+                        }
+                        menu = menu.child(
+                            item.hover(move |s| s.bg(hover_bg))
+                                .child(value.clone())
+                                .on_click(move |_, _, cx| {
+                                    if let Some(lib) = lib.upgrade() {
+                                        lib.update(cx, |l, cx| {
+                                            l.set_filter(Some(game_filter.clone()), cx)
+                                        });
+                                    }
+                                }),
+                        );
+                    }
+                }
+                menu
+            });
+
+        let weak_sort = this;
+        let sort_menu = Popover::new("nav-sort-menu")
+            .trigger(
+                Button::new("nav-sort")
+                    .ghost()
+                    .icon(IconName::ArrowUpDown)
+                    .tooltip(t!("sort.tooltip", sort = sort.label()).to_string()),
+            )
+            .content(move |_, _, cx| {
+                let mut menu = v_flex().min_w(px(180.0)).gap_1();
+                menu = menu.child(
+                    div()
+                        .px_2()
+                        .pt_1()
+                        .text_xs()
+                        .opacity(0.6)
+                        .child(t!("sort.by")),
+                );
+                for by in [
+                    SortBy::Name,
+                    SortBy::Playtime,
+                    SortBy::LastPlayed,
+                    SortBy::Score,
+                ] {
+                    let lib = weak_sort.clone();
+                    menu = menu.child(menu_item(
+                        SharedString::from(format!("nav-sort-{}", by.id_part())),
+                        by.label(),
+                        cx,
+                        move |_, cx| {
+                            if let Some(lib) = lib.upgrade() {
+                                lib.update(cx, |l, cx| l.set_sort(by, cx));
+                            }
+                        },
+                    ));
+                }
+                menu
+            });
+
+        v_flex()
+            .gap_1()
+            .p_2()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(
+                Input::new(&self.search)
+                    .cleanable(true)
+                    .appearance(false)
+                    .prefix(Icon::new(IconName::Search).small()),
+            )
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_1()
+                    .child(filter_menu)
+                    .child(sort_menu)
+                    .child(div().flex_1()),
+            )
+    }
+
     pub(super) fn render_list(&self, cx: &mut Context<Self>) -> Div {
         let entries = self.list_layout(cx);
         // Collections + per-game membership, for the shared context menu.
@@ -769,7 +938,7 @@ impl LibraryView {
         }
 
         // Relative wrapper with a floating PositionButton (vnite §5.1).
-        let mut wrapper = div().relative().size_full().child(list);
+        let mut wrapper = div().relative().flex_1().min_h_0().w_full().child(list);
         if self.selected.is_some() {
             wrapper = wrapper.child(
                 div()
@@ -800,6 +969,9 @@ impl LibraryView {
                     })),
             );
         }
-        wrapper
+        v_flex()
+            .size_full()
+            .child(self.render_library_controls(cx))
+            .child(wrapper)
     }
 }
