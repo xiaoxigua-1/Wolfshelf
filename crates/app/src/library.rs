@@ -249,6 +249,78 @@ impl LibraryView {
         .detach();
     }
 
+    /// A read-only field that looks like an input but opens `on_click` when
+    /// clicked (used for native path pickers).
+    fn clickable_path(
+        value: SharedString,
+        id: &'static str,
+        placeholder: &'static str,
+        cx: &App,
+        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> AnyElement {
+        let empty = value.is_empty();
+        let hover_bg = cx.theme().secondary;
+        let label = if empty {
+            SharedString::from(placeholder)
+        } else {
+            value
+        };
+        div()
+            .id(id)
+            .h(px(32.0))
+            .w_full()
+            .px_3()
+            .flex()
+            .items_center()
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().background)
+            .cursor_pointer()
+            .hover(move |style| style.bg(hover_bg))
+            .text_sm()
+            .text_color(if empty {
+                cx.theme().muted_foreground
+            } else {
+                cx.theme().foreground
+            })
+            .truncate()
+            .child(label)
+            .on_click(on_click)
+            .into_any_element()
+    }
+
+    /// Pick an executable and store it relative to the game folder.
+    fn pick_exe_into(
+        target: Entity<InputState>,
+        dir_target: Entity<InputState>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Select game executable".into()),
+        });
+        let handle = window.window_handle();
+        cx.spawn(async move |cx| {
+            let Ok(Ok(Some(paths))) = receiver.await else {
+                return;
+            };
+            let Some(chosen) = paths.first().cloned() else {
+                return;
+            };
+            let _ = cx.update_window(handle, move |_, window, cx| {
+                let dir = dir_target.read(cx).value().to_string();
+                let rel = crate::exe::relative_to_dir(std::path::Path::new(&dir), &chosen);
+                target.update(cx, |state, cx| state.set_value(rel, window, cx));
+                cx.refresh_windows();
+            });
+        })
+        .detach();
+    }
+
     /// vnite-style Properties dialog: edit metadata, media paths and launch
     /// settings (including the executable) in one form. Metadata is editable
     /// even when scraping returned nothing.
@@ -322,44 +394,6 @@ impl LibraryView {
                 .child(div().flex_1().min_w_0().child(el))
         };
 
-        let border = cx.theme().border;
-        let background = cx.theme().background;
-        let hover_bg = cx.theme().secondary;
-        let foreground = cx.theme().foreground;
-        let path_field = move |value: SharedString,
-                               id: &'static str,
-                               target: Entity<InputState>,
-                               prompt: &'static str|
-              -> AnyElement {
-            let empty = value.is_empty();
-            let label = if empty {
-                SharedString::from("Choose a file…")
-            } else {
-                value
-            };
-            div()
-                .id(id)
-                .h(px(32.0))
-                .w_full()
-                .px_3()
-                .flex()
-                .items_center()
-                .rounded(px(6.0))
-                .border_1()
-                .border_color(border)
-                .bg(background)
-                .cursor_pointer()
-                .hover(move |style| style.bg(hover_bg))
-                .text_sm()
-                .text_color(if empty { muted } else { foreground })
-                .truncate()
-                .child(label)
-                .on_click(move |_, window, cx| {
-                    Self::pick_path_into(target.clone(), prompt, false, window, cx)
-                })
-                .into_any_element()
-        };
-
         let gid = game_id.clone();
         let title_for_dialog = game.title.clone();
         window.open_dialog(cx, move |dialog, _window, cx| {
@@ -431,20 +465,44 @@ impl LibraryView {
                                     .gap_2()
                                     .child(field(
                                         "Cover path",
-                                        path_field(
+                                        Self::clickable_path(
                                             cover_input.read(cx).value(),
                                             "path-cover",
-                                            cover_input.clone(),
-                                            "Select cover image",
+                                            "Choose an image…",
+                                            cx,
+                                            {
+                                                let target = cover_input.clone();
+                                                move |_, window, cx| {
+                                                    Self::pick_path_into(
+                                                        target.clone(),
+                                                        "Select cover image",
+                                                        false,
+                                                        window,
+                                                        cx,
+                                                    )
+                                                }
+                                            },
                                         ),
                                     ))
                                     .child(field(
                                         "Banner path",
-                                        path_field(
+                                        Self::clickable_path(
                                             banner_input.read(cx).value(),
                                             "path-banner",
-                                            banner_input.clone(),
-                                            "Select banner image",
+                                            "Choose an image…",
+                                            cx,
+                                            {
+                                                let target = banner_input.clone();
+                                                move |_, window, cx| {
+                                                    Self::pick_path_into(
+                                                        target.clone(),
+                                                        "Select banner image",
+                                                        false,
+                                                        window,
+                                                        cx,
+                                                    )
+                                                }
+                                            },
                                         ),
                                     )),
                             ),
@@ -455,11 +513,45 @@ impl LibraryView {
                                     .gap_2()
                                     .child(field(
                                         "Game folder",
-                                        Input::new(&dir_input).into_any_element(),
+                                        Self::clickable_path(
+                                            dir_input.read(cx).value(),
+                                            "path-dir",
+                                            "Choose a folder…",
+                                            cx,
+                                            {
+                                                let target = dir_input.clone();
+                                                move |_, window, cx| {
+                                                    Self::pick_path_into(
+                                                        target.clone(),
+                                                        "Select game folder",
+                                                        true,
+                                                        window,
+                                                        cx,
+                                                    )
+                                                }
+                                            },
+                                        ),
                                     ))
                                     .child(field(
                                         "Executable",
-                                        Input::new(&exe_input).into_any_element(),
+                                        Self::clickable_path(
+                                            exe_input.read(cx).value(),
+                                            "path-exe",
+                                            "Choose an executable…",
+                                            cx,
+                                            {
+                                                let target = exe_input.clone();
+                                                let dir_target = dir_input.clone();
+                                                move |_, window, cx| {
+                                                    Self::pick_exe_into(
+                                                        target.clone(),
+                                                        dir_target.clone(),
+                                                        window,
+                                                        cx,
+                                                    )
+                                                }
+                                            },
+                                        ),
                                     )),
                             ),
                         ),
