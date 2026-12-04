@@ -178,7 +178,9 @@ impl LibraryView {
         let fetch_handle = window.window_handle();
         cx.spawn(async move |this, cx| {
             let fetched = cx
-                .background_spawn(async { crate::proton::ge_proton_versions().await })
+                .background_spawn(async {
+                    crate::runtime::block_on(crate::proton::ge_proton_versions())
+                })
                 .await;
             loaded_for_fetch.set(true);
             versions_for_fetch.borrow_mut().extend(fetched);
