@@ -854,7 +854,7 @@ impl LibraryView {
             )
             .content(move |_, _, cx| {
                 let mut menu = v_flex()
-                    .min_w(px(420.0))
+                    .w(px(420.0))
                     .max_h(px(420.0))
                     .gap_2()
                     .p_2()
@@ -896,7 +896,12 @@ impl LibraryView {
                             .text_color(cx.theme().muted_foreground)
                             .child(field.label()),
                     );
-                    let mut group = div().flex().flex_wrap().gap_x(px(8.0)).gap_y(px(4.0));
+                    let mut group = div()
+                        .w_full()
+                        .flex()
+                        .flex_wrap()
+                        .gap_x(px(8.0))
+                        .gap_y(px(4.0));
                     for (ix, value) in values.iter().enumerate() {
                         let lib = weak_filter.clone();
                         let game_filter = GameFilter {
