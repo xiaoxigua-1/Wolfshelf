@@ -461,7 +461,7 @@ impl LibraryView {
             .h(px(20.0))
             .flex()
             .items_center()
-            .justify_end()
+            .justify_center()
             .opacity(0.0)
             .group_hover(group_name, |s| s.opacity(1.0))
             .cursor_pointer()
