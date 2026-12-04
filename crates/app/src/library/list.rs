@@ -36,7 +36,31 @@ impl LibraryView {
             )
     }
 
-    pub(super) fn poster(&self, game: &Game, big: bool, cx: &mut Context<Self>) -> Div {
+    /// Poster columns and gap chosen from the window width. Posters themselves
+    /// flex to fill each row, so the wall follows the real panel width even
+    /// when the sidebar is resized.
+    fn wall_columns(window: &Window) -> (usize, f32) {
+        let wall = (window.viewport_size().width.as_f32() - 270.0 - 40.0).max(280.0);
+        let gap = (wall / 70.0).clamp(16.0, 28.0);
+        let columns = if wall < 700.0 {
+            3
+        } else if wall < 1000.0 {
+            4
+        } else if wall < 1300.0 {
+            5
+        } else if wall < 1650.0 {
+            6
+        } else if wall < 2000.0 {
+            7
+        } else if wall < 2500.0 {
+            8
+        } else {
+            9
+        };
+        (columns, gap)
+    }
+
+    pub(super) fn poster(&self, game: &Game, cx: &mut Context<Self>) -> Div {
         let id = game.id.clone();
         let selecting = self.selecting;
         let is_selection = self.selection.contains(&id);
@@ -51,7 +75,6 @@ impl LibraryView {
             .take(2)
             .filter_map(|w| w.chars().next())
             .collect();
-        let width = if big { px(333.0) } else { px(148.0) };
         // Render the cached cover image when available; otherwise a placeholder.
         let art: AnyElement = if let Some(path) = Self::cover_path_for(game) {
             img(path)
@@ -77,14 +100,14 @@ impl LibraryView {
         };
         v_flex()
             .gap_1()
-            .w(width)
-            .flex_shrink_0()
+            .flex_1()
+            .min_w_0()
             .child(
                 div()
                     .id(SharedString::from(format!("poster-{id}")))
                     .group("poster")
-                    .w(width)
-                    .h(px(222.0))
+                    .w_full()
+                    .aspect_ratio(2.0 / 3.0)
                     .rounded(px(10.0))
                     .overflow_hidden()
                     .border_2()
@@ -341,7 +364,7 @@ impl LibraryView {
             )
     }
 
-    pub(super) fn render_showcase(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn render_showcase(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let games = self.visible_games(cx);
 
         let content: AnyElement = if games.is_empty() {
@@ -370,19 +393,29 @@ impl LibraryView {
             // games in a trailing section at the very bottom. Empty collections
             // are skipped here (they still show in the sidebar as drop targets).
             let groups = self.collection_groups(&games, cx);
+            let (columns, gap) = Self::wall_columns(window);
             let mut content = v_flex().gap_6();
             for (_key, label, members) in groups {
                 if members.is_empty() {
                     continue;
                 }
                 let count = members.len();
-                let mut grid = div().flex().flex_wrap().gap_x(px(24.0)).gap_y(px(40.0));
-                for game in &members {
-                    grid = grid.child(self.poster(game, false, cx));
+                let mut rows = v_flex().w_full().gap_y(px(gap * 1.2));
+                for chunk in members.chunks(columns) {
+                    let mut row = h_flex().w_full().items_start().gap_x(px(gap));
+                    for game in chunk {
+                        row = row.child(self.poster(game, cx));
+                    }
+                    // Keep the last, partially filled row aligned with the
+                    // fixed column width instead of stretching its posters.
+                    for _ in chunk.len()..columns {
+                        row = row.child(div().flex_1());
+                    }
+                    rows = rows.child(row);
                 }
                 content = content
                     .child(self.section_header(label, count, cx))
-                    .child(grid);
+                    .child(rows);
             }
             content.into_any_element()
         };

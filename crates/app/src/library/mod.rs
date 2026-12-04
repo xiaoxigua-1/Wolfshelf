@@ -335,7 +335,7 @@ impl LibraryView {
 }
 
 impl Render for LibraryView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let selected = self.selected.as_deref().and_then(|id| {
             cx.global::<data::GameLibrary>()
                 .games
@@ -345,14 +345,14 @@ impl Render for LibraryView {
         });
 
         let content: AnyElement = if self.selecting {
-            self.render_showcase(cx).into_any_element()
+            self.render_showcase(window, cx).into_any_element()
         } else {
             match &selected {
                 Some(game) => {
                     let game = game.clone();
                     self.render_detail(&game, cx).into_any_element()
                 }
-                None => self.render_showcase(cx).into_any_element(),
+                None => self.render_showcase(window, cx).into_any_element(),
             }
         };
 
