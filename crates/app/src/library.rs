@@ -971,19 +971,27 @@ impl LibraryView {
             }
             let ids = self.flat_game_ids(cx);
             let anchor = self.selection_anchor.clone();
-            let range = anchor.and_then(|anchor| {
-                let a = ids.iter().position(|x| *x == anchor)?;
-                let b = ids.iter().position(|x| x == id)?;
-                let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
-                Some(ids[lo..=hi].to_vec())
-            });
-            match range {
-                Some(range) => self.selection = range.into_iter().collect(),
+            match anchor {
+                Some(anchor) => {
+                    let a = ids.iter().position(|x| *x == anchor);
+                    let b = ids.iter().position(|x| x == id);
+                    match (a, b) {
+                        (Some(a), Some(b)) => {
+                            let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
+                            self.selection = ids[lo..=hi].iter().cloned().collect();
+                        }
+                        _ => {
+                            // Anchor is no longer visible; start a new one here.
+                            self.selection.insert(id.to_string());
+                            self.selection_anchor = Some(id.to_string());
+                        }
+                    }
+                }
                 None => {
                     self.selection.insert(id.to_string());
+                    self.selection_anchor = Some(id.to_string());
                 }
             }
-            self.selection_anchor = Some(id.to_string());
             cx.notify();
             return;
         }
