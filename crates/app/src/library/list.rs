@@ -5,10 +5,12 @@ use crate::app::menu_item;
 use crate::data::{self, Game, PlayStatus};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    ActiveTheme, Icon, StyledExt, button::Button, h_flex, input::Input, menu::PopupMenuItem,
-    popover::Popover, tooltip::Tooltip, v_flex,
+    ActiveTheme, Icon, StyledExt, animation::ease_out_cubic, button::Button, h_flex, input::Input,
+    menu::PopupMenuItem, popover::Popover, tooltip::Tooltip, v_flex,
 };
+use gpui_kit::{Animation, AnimationExt};
 use rust_i18n::t;
+use std::time::Duration;
 
 impl LibraryView {
     pub(super) fn section_header(
@@ -519,54 +521,82 @@ impl LibraryView {
                 .collect()
         };
 
+        let old_positions: std::collections::HashMap<&str, usize> = self
+            .collection_sort_prev_order
+            .iter()
+            .enumerate()
+            .map(|(ix, id)| (id.as_str(), ix))
+            .collect();
+        const ROW_STEP: f32 = 44.0;
+
         let mut rows = v_flex().w_full().gap_1();
-        for (id, name, count) in collections {
+        for (new_index, (id, name, count)) in collections.into_iter().enumerate() {
             let drag_title = name.clone();
             let drag_id = id.clone();
             let target_id = id.clone();
-            rows = rows.child(
-                h_flex()
-                    .id(SharedString::from(format!("collection-sort-row-{id}")))
-                    .w_full()
-                    .items_center()
-                    .gap_3()
-                    .px_3()
-                    .py_2()
-                    .rounded(px(6.0))
-                    .bg(cx.theme().secondary)
-                    .cursor_grab()
-                    .hover(|s| s.bg(cx.theme().secondary_hover))
-                    .child(
-                        Icon::new(IconName::Menu)
-                            .size(px(15.0))
-                            .text_color(cx.theme().muted_foreground),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_sm()
-                            .font_semibold()
-                            .child(name),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(format!("{count}")),
-                    )
-                    .on_drag(CollectionDrag(drag_id), move |_, _, _, cx| {
-                        cx.new(|_| GameDragPreview {
-                            title: drag_title.clone(),
-                        })
+            let row = h_flex()
+                .id(SharedString::from(format!("collection-sort-row-{id}")))
+                .w_full()
+                .h(px(40.0))
+                .items_center()
+                .gap_3()
+                .px_3()
+                .rounded(px(6.0))
+                .bg(cx.theme().secondary)
+                .cursor_grab()
+                .hover(|s| s.bg(cx.theme().secondary_hover))
+                .child(
+                    Icon::new(IconName::Menu)
+                        .size(px(15.0))
+                        .text_color(cx.theme().muted_foreground),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_sm()
+                        .font_semibold()
+                        .child(name),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(format!("{count}")),
+                )
+                .on_drag(CollectionDrag(drag_id), move |_, _, _, cx| {
+                    cx.new(|_| GameDragPreview {
+                        title: drag_title.clone(),
                     })
-                    .drag_over::<CollectionDrag>(move |style, _, _, _| {
-                        style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
-                    })
-                    .on_drop(cx.listener(move |this, drag: &CollectionDrag, _, cx| {
-                        this.move_collection_in_sort_mode(&drag.0, &target_id, cx);
-                    })),
-            );
+                })
+                .drag_over::<CollectionDrag>(move |style, _, _, _| {
+                    style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
+                })
+                .on_drop(cx.listener(move |this, drag: &CollectionDrag, _, cx| {
+                    this.move_collection_in_sort_mode(&drag.0, &target_id, cx);
+                }));
+
+            let offset = old_positions
+                .get(id.as_str())
+                .map(|old| (*old as f32 - new_index as f32) * ROW_STEP)
+                .unwrap_or(0.0);
+            if self.collection_sort_anim > 0 && offset.abs() > 0.5 {
+                let anim_id = SharedString::from(format!(
+                    "collection-sort-anim-{id}-{}",
+                    self.collection_sort_anim
+                ));
+                rows = rows.child(
+                    row.relative()
+                        .with_animation(
+                            anim_id,
+                            Animation::new(Duration::from_millis(180)).with_easing(ease_out_cubic),
+                            move |el, delta| el.top(px(offset * (1.0 - delta))),
+                        )
+                        .into_any_element(),
+                );
+            } else {
+                rows = rows.child(row);
+            }
         }
 
         let weak_cancel = cx.entity().downgrade();

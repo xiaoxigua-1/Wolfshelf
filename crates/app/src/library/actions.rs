@@ -634,6 +634,8 @@ impl LibraryView {
             .iter()
             .map(|c| c.id.clone())
             .collect();
+        self.collection_sort_prev_order = self.collection_sort_order.clone();
+        self.collection_sort_anim = 0;
         self.collection_sort_mode = true;
         cx.notify();
     }
@@ -663,6 +665,8 @@ impl LibraryView {
         if from == to {
             return;
         }
+        self.collection_sort_prev_order = self.collection_sort_order.clone();
+        self.collection_sort_anim = self.collection_sort_anim.wrapping_add(1);
         let item = self.collection_sort_order.remove(from);
         self.collection_sort_order
             .insert(to.min(self.collection_sort_order.len()), item);
@@ -680,6 +684,7 @@ impl LibraryView {
         .detach();
         self.collection_sort_mode = false;
         self.collection_sort_order.clear();
+        self.collection_sort_prev_order.clear();
         cx.notify();
     }
 
@@ -687,6 +692,7 @@ impl LibraryView {
     pub(crate) fn cancel_collection_sort_mode(&mut self, cx: &mut Context<Self>) {
         self.collection_sort_mode = false;
         self.collection_sort_order.clear();
+        self.collection_sort_prev_order.clear();
         cx.notify();
     }
 }

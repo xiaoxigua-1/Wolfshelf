@@ -204,6 +204,9 @@ pub struct LibraryView {
     /// Full-screen collection reorder mode and its working order.
     pub collection_sort_mode: bool,
     collection_sort_order: Vec<String>,
+    /// Previous working order, used to animate rows into their new slots.
+    collection_sort_prev_order: Vec<String>,
+    collection_sort_anim: u64,
     showcase_scroll: ScrollHandle,
     list_scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
@@ -276,6 +279,8 @@ impl LibraryView {
             wall_collapsed: HashSet::new(),
             collection_sort_mode: false,
             collection_sort_order: Vec::new(),
+            collection_sort_prev_order: Vec::new(),
+            collection_sort_anim: 0,
             showcase_scroll: ScrollHandle::new(),
             list_scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
