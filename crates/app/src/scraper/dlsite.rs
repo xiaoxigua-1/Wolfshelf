@@ -33,9 +33,9 @@ pub enum Locale {
     ZhTw,
     #[strum(serialize = "zh-CN")]
     ZhCn,
-    #[strum(serialize = "en")]
+    #[strum(serialize = "en_US")]
     En,
-    #[strum(serialize = "ko")]
+    #[strum(serialize = "ko_KR")]
     Ko,
 }
 
@@ -763,6 +763,8 @@ mod tests {
         assert_eq!(Locale::from_language("繁體中文"), Locale::ZhTw);
         assert_eq!(Locale::from_language("简体中文"), Locale::ZhCn);
         assert_eq!(Locale::from_language("日本語"), Locale::Ja);
+        assert_eq!(Locale::En.to_string(), "en_US");
+        assert_eq!(Locale::Ko.to_string(), "ko_KR");
     }
 
     #[test]
