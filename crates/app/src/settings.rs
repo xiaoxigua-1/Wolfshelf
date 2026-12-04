@@ -10,8 +10,6 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 pub struct Settings {
     pub dark_mode: bool,
-    pub launch_at_startup: bool,
-    pub close_to_tray: bool,
     pub show_recent: bool,
     pub show_playtime: bool,
     /// Whether UI animations (chart loading, tab transitions, …) are enabled.
@@ -36,8 +34,6 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             dark_mode: true,
-            launch_at_startup: false,
-            close_to_tray: true,
             show_recent: true,
             show_playtime: true,
             animations_enabled: true,

@@ -15,8 +15,6 @@ use gpui_kit::*;
 
 pub struct ConfigView {
     pub tab: usize,
-    pub launch_at_startup: bool,
-    pub close_to_tray: bool,
     pub dark_mode: bool,
     pub show_recent: bool,
     pub show_playtime: bool,
@@ -75,8 +73,6 @@ impl ConfigView {
         });
         Self {
             tab: 0,
-            launch_at_startup: settings.launch_at_startup,
-            close_to_tray: settings.close_to_tray,
             dark_mode: settings.dark_mode,
             show_recent: settings.show_recent,
             show_playtime: settings.show_playtime,
@@ -95,8 +91,6 @@ impl ConfigView {
 
     /// Sync the current UI state into the confy-managed settings and persist.
     fn persist(&mut self, cx: &App) {
-        self.settings.launch_at_startup = self.launch_at_startup;
-        self.settings.close_to_tray = self.close_to_tray;
         self.settings.dark_mode = self.dark_mode;
         self.settings.show_recent = self.show_recent;
         self.settings.show_playtime = self.show_playtime;
@@ -154,7 +148,6 @@ impl Render for ConfigView {
         let tabs = TabBar::new("config-tabs")
             .underline()
             .selected_index(self.tab)
-            .child(Tab::new().label("General"))
             .child(Tab::new().label("Appearance"))
             .child(Tab::new().label("Theme"))
             .child(Tab::new().label("Hotkeys"))
@@ -171,48 +164,13 @@ impl Render for ConfigView {
                 .gap_5()
                 .child(
                     GroupBox::new()
-                        .title("General")
+                        .title("Appearance")
                         .child(self.row(
                             "Language",
                             "Interface language",
                             div().w(px(200.0)).child(Select::new(&self.language)),
                             cx,
                         ))
-                        .child(
-                            self.row(
-                                "Launch at startup",
-                                "Start Wolfshelf when you log in",
-                                Switch::new("launch-startup")
-                                    .checked(self.launch_at_startup)
-                                    .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                        this.launch_at_startup = *checked;
-                                        this.persist(cx);
-                                        cx.notify();
-                                    })),
-                                cx,
-                            ),
-                        )
-                        .child(
-                            self.row(
-                                "Close to tray",
-                                "Keep running in the background when the window closes",
-                                Switch::new("close-tray")
-                                    .checked(self.close_to_tray)
-                                    .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                        this.close_to_tray = *checked;
-                                        this.persist(cx);
-                                        cx.notify();
-                                    })),
-                                cx,
-                            ),
-                        ),
-                )
-                .into_any_element(),
-            1 => v_flex()
-                .gap_5()
-                .child(
-                    GroupBox::new()
-                        .title("Appearance")
                         .child(self.row(
                             "Dark mode",
                             "Use the dark theme",
@@ -293,7 +251,7 @@ impl Render for ConfigView {
                         ),
                 )
                 .into_any_element(),
-            2 => v_flex()
+            1 => v_flex()
                 .gap_5()
                 .child(
                     GroupBox::new()
@@ -310,7 +268,7 @@ impl Render for ConfigView {
                         .child(div().h(px(300.0)).child(Textarea::new(&self.theme_css))),
                 )
                 .into_any_element(),
-            3 => v_flex()
+            2 => v_flex()
                 .gap_5()
                 .child(
                     GroupBox::new()
@@ -331,7 +289,7 @@ impl Render for ConfigView {
                         .child(self.row("Quit", "Global", self.kbd("Ctrl+Q", cx), cx)),
                 )
                 .into_any_element(),
-            4 => v_flex()
+            3 => v_flex()
                 .gap_5()
                 .child(
                     GroupBox::new()
@@ -373,7 +331,7 @@ impl Render for ConfigView {
                         ),
                 )
                 .into_any_element(),
-            5 => v_flex()
+            4 => v_flex()
                 .gap_5()
                 .child(
                     GroupBox::new()
