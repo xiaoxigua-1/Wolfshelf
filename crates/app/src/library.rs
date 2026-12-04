@@ -2583,7 +2583,7 @@ impl LibraryView {
             .child(page)
     }
 
-    fn render_overview(&self, game: &Game, cx: &App) -> Div {
+    fn render_overview(&self, game: &Game, cx: &mut Context<Self>) -> Div {
         let description: AnyElement = if game.description.trim().is_empty() {
             div()
                 .text_sm()
@@ -2607,14 +2607,28 @@ impl LibraryView {
         } else {
             let mut row = h_flex().flex_wrap().gap_2();
             for tag in &game.tags {
+                let tag_value = tag.clone();
                 row = row.child(
                     div()
+                        .id(SharedString::from(format!("tag-{tag_value}")))
                         .px_2()
                         .py_0p5()
                         .rounded_full()
                         .bg(cx.theme().secondary)
                         .text_xs()
-                        .child(tag.clone()),
+                        .cursor_pointer()
+                        .hover(|s| s.opacity(0.75))
+                        .child(tag.clone())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.set_filter(
+                                Some(GameFilter {
+                                    field: FilterField::Tag,
+                                    value: tag_value.clone(),
+                                }),
+                                cx,
+                            );
+                            this.go_home(cx);
+                        })),
                 );
             }
             row.into_any_element()
