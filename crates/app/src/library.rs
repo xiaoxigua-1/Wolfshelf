@@ -97,6 +97,13 @@ pub struct LibraryView {
     sessions: HashMap<String, ActiveSession>,
     /// Cached per-game play history for the Record tab.
     history: HashMap<String, Vec<crate::db::PlaySession>>,
+    /// Record tab chart filters (empty = unbounded / no minimum).
+    record_start: String,
+    record_end: String,
+    record_min: String,
+    record_start_input: Entity<InputState>,
+    record_end_input: Entity<InputState>,
+    record_min_input: Entity<InputState>,
     /// Guard against overlapping Wolf reconciliation requests.
     syncing: bool,
     collapsed: HashSet<String>,
@@ -108,10 +115,34 @@ pub struct LibraryView {
 impl LibraryView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search games…"));
+        let record_start_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("From YYYY-MM-DD"));
+        let record_end_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("To YYYY-MM-DD"));
+        let record_min_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("0"));
         let mut subscriptions = Vec::new();
         subscriptions.push(cx.subscribe(&search, |this, state, event, cx| {
             if matches!(event, InputEvent::Change) {
                 this.query = state.read(cx).value().to_string();
+                cx.notify();
+            }
+        }));
+        subscriptions.push(cx.subscribe(&record_start_input, |this, state, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.record_start = state.read(cx).value().to_string();
+                cx.notify();
+            }
+        }));
+        subscriptions.push(cx.subscribe(&record_end_input, |this, state, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.record_end = state.read(cx).value().to_string();
+                cx.notify();
+            }
+        }));
+        subscriptions.push(cx.subscribe(&record_min_input, |this, state, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.record_min = state.read(cx).value().to_string();
                 cx.notify();
             }
         }));
@@ -125,6 +156,12 @@ impl LibraryView {
             running: HashSet::new(),
             sessions: HashMap::new(),
             history: HashMap::new(),
+            record_start: String::new(),
+            record_end: String::new(),
+            record_min: String::new(),
+            record_start_input,
+            record_end_input,
+            record_min_input,
             syncing: false,
             collapsed: HashSet::new(),
             showcase_scroll: ScrollHandle::new(),
@@ -468,9 +505,18 @@ impl LibraryView {
         cx.notify();
     }
 
-    fn select_game(&mut self, id: &str, cx: &mut Context<Self>) {
+    fn select_game(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.selected = Some(id.to_string());
         self.detail_tab = 0;
+        self.record_start.clear();
+        self.record_end.clear();
+        self.record_min.clear();
+        self.record_start_input
+            .update(cx, |state, cx| state.set_value("", window, cx));
+        self.record_end_input
+            .update(cx, |state, cx| state.set_value("", window, cx));
+        self.record_min_input
+            .update(cx, |state, cx| state.set_value("", window, cx));
         cx.notify();
     }
 
@@ -705,7 +751,9 @@ impl LibraryView {
                                 ),
                         )
                     })
-                    .on_click(cx.listener(move |this, _, _, cx| this.select_game(&id, cx)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.select_game(&id, window, cx)
+                    }))
                     .context_menu(move |menu, window, cx| {
                         let collections: Vec<(String, String)> = cx
                             .global::<data::GameLibrary>()
@@ -1317,7 +1365,9 @@ impl LibraryView {
                             let (icon, color) = Self::status_icon(PlayStatus::Playing);
                             s.child(Icon::new(icon).size(px(14.0)).text_color(color))
                         })
-                        .on_click(cx.listener(move |this, _, _, cx| this.select_game(&id, cx)));
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.select_game(&id, window, cx)
+                        }));
                     if selected {
                         row = row.font_semibold();
                     }
@@ -1618,7 +1668,6 @@ impl LibraryView {
             .child(Tab::new().flex_1().label("Overview"))
             .child(Tab::new().flex_1().label("Record"))
             .child(Tab::new().flex_1().label("Save"))
-            .child(Tab::new().flex_1().label("Memory"))
             .on_click(cx.listener(|this, ix: &usize, _, cx| {
                 this.detail_tab = *ix;
                 if *ix == 1
@@ -1632,15 +1681,10 @@ impl LibraryView {
         let content = match self.detail_tab {
             0 => self.render_overview(game, cx),
             1 => self.render_record_tab(game, cx),
-            2 => empty_state(
+            _ => empty_state(
                 IconName::Save,
                 "No saves yet",
                 "Save files will appear here once backed up.",
-            ),
-            _ => empty_state(
-                IconName::Image,
-                "No memories yet",
-                "Screenshots taken during play will appear here.",
             ),
         };
 
@@ -1893,21 +1937,63 @@ impl LibraryView {
                 ),
         );
 
-        // vnite picks day granularity for short histories and months once the
-        // data spans more than ~60 entries (or >3 months in the 30–60 range).
-        let month_count = days
+        // vnite's ChartCard: date range + optional minimum minutes (day view).
+        let parse_date = |text: &str| {
+            chrono::NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").ok()
+        };
+        let start_text = self.record_start.trim();
+        let end_text = self.record_end.trim();
+        let start_filter = parse_date(start_text);
+        let end_filter = parse_date(end_text);
+        let start = start_filter.unwrap_or(first);
+        let end = end_filter.unwrap_or(last);
+
+        let mut help: Option<String> = None;
+        if !start_text.is_empty() && start_filter.is_none() {
+            help = Some("Start date must be YYYY-MM-DD.".to_string());
+        } else if !end_text.is_empty() && end_filter.is_none() {
+            help = Some("End date must be YYYY-MM-DD.".to_string());
+        } else if start > end {
+            help = Some("Start date must not be after the end date.".to_string());
+        } else if start < first || end > last {
+            help = Some(format!(
+                "Available range: {} – {}.",
+                first.format("%Y-%m-%d"),
+                last.format("%Y-%m-%d"),
+            ));
+        }
+
+        let in_range: Vec<(chrono::NaiveDate, i64)> = days
             .iter()
-            .map(|(date, _)| (chrono::Datelike::year(date), chrono::Datelike::month(date)))
+            .filter(|(date, _)| *date >= start && *date <= end)
+            .cloned()
+            .collect();
+        let range_days = in_range.len();
+        let range_months = in_range
+            .iter()
+            .map(|(date, _)| {
+                (
+                    chrono::Datelike::year(date),
+                    chrono::Datelike::month(date),
+                )
+            })
             .collect::<HashSet<_>>()
             .len();
-        let by_month = play_days > 60 || (play_days > 30 && month_count > 3);
+        let by_month = range_days > 60 || (range_days > 30 && range_months > 3);
+
+        let min_minutes: f64 = self
+            .record_min
+            .trim()
+            .parse::<f64>()
+            .unwrap_or(0.0)
+            .max(0.0);
 
         let mut points: Vec<RecordChartPoint> = Vec::new();
         let mut group = 0usize;
         if by_month {
             let mut months: std::collections::BTreeMap<(i32, u32), i64> =
                 std::collections::BTreeMap::new();
-            for (date, secs) in &days {
+            for (date, secs) in &in_range {
                 *months
                     .entry((
                         chrono::Datelike::year(date),
@@ -1931,7 +2017,11 @@ impl LibraryView {
             }
         } else {
             let mut last_month: Option<(i32, u32)> = None;
-            for (date, secs) in &days {
+            for (date, secs) in &in_range {
+                // vnite's `minMinutes` filter applies to the daily view only.
+                if (*secs as f64 / 60.0) <= min_minutes {
+                    continue;
+                }
                 let month = (
                     chrono::Datelike::year(date),
                     chrono::Datelike::month(date),
@@ -1950,59 +2040,108 @@ impl LibraryView {
             }
         }
 
-        let primary = cx.theme().primary;
-        let secondary = cx.theme().secondary;
-        let settings = crate::settings::Settings::load();
-        let bar_width = if by_month { 40.0 } else { 12.0 };
-        let tick_labels = points.len().clamp(2, 12);
-        let chart = div()
-            .w_full()
-            .h(px(220.0))
+        let mut filters = h_flex()
+            .items_center()
+            .gap_2()
+            .child(Input::new(&self.record_start_input).w(px(140.0)))
             .child(
-                BarChart::new(points)
-                    .id("detail-playtime")
-                    .band(|point: &RecordChartPoint| point.label.clone())
-                    .value(|point: &RecordChartPoint| point.minutes)
-                    .label(|point: &RecordChartPoint| point.label.clone())
-                    .fill(move |point: &RecordChartPoint, _, _, _| {
-                        if point.group == 0 {
-                            primary
-                        } else {
-                            secondary
-                        }
-                    })
-                    .corner_radii(Corners::all(px(3.0)))
-                    .max_band_width(px(bar_width))
-                    .value_axis(true)
-                    .value_tick_count(4)
-                    .value_tick_format(|minutes| format_chart_minutes(minutes))
-                    .grid(true)
-                    .grid_dashed(true)
-                    .band_tick_count(tick_labels)
-                    .tooltip_title(|point: &RecordChartPoint| point.label.clone().into())
-                    .tooltip_value(|_: &RecordChartPoint, minutes| {
-                        format_chart_minutes(minutes).into()
-                    })
-                    .interactive(settings.chart_interactions_enabled)
-                    .appear(settings.animations_enabled),
-            );
+                div()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child("–"),
+            )
+            .child(Input::new(&self.record_end_input).w(px(140.0)));
+        if !by_month {
+            filters = filters
+                .child(div().w(px(1.0)).h(px(22.0)).bg(cx.theme().border))
+                .child(Input::new(&self.record_min_input).w(px(76.0)))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child("min/day"),
+                );
+        }
+
+        let message = help.or_else(|| {
+            if in_range.is_empty() {
+                Some("No play data in this range.".to_string())
+            } else if points.is_empty() {
+                Some("No days reach the minimum playtime.".to_string())
+            } else {
+                None
+            }
+        });
+
+        let chart_body: AnyElement = if let Some(message) = message {
+            div()
+                .w_full()
+                .py_6()
+                .flex()
+                .justify_center()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(message)
+                .into_any_element()
+        } else {
+            let primary = cx.theme().primary;
+            let secondary = cx.theme().secondary;
+            let settings = crate::settings::Settings::load();
+            let bar_width = if by_month { 40.0 } else { 12.0 };
+            let tick_labels = points.len().clamp(2, 12);
+            div()
+                .w_full()
+                .h(px(220.0))
+                .child(
+                    BarChart::new(points)
+                        .id("detail-playtime")
+                        .band(|point: &RecordChartPoint| point.label.clone())
+                        .value(|point: &RecordChartPoint| point.minutes)
+                        .label(|point: &RecordChartPoint| point.label.clone())
+                        .fill(move |point: &RecordChartPoint, _, _, _| {
+                            if point.group == 0 {
+                                primary
+                            } else {
+                                secondary
+                            }
+                        })
+                        .corner_radii(Corners::all(px(3.0)))
+                        .max_band_width(px(bar_width))
+                        .value_axis(true)
+                        .value_tick_count(4)
+                        .value_tick_format(|minutes| format_chart_minutes(minutes))
+                        .grid(true)
+                        .grid_dashed(true)
+                        .band_tick_count(tick_labels)
+                        .tooltip_title(|point: &RecordChartPoint| point.label.clone().into())
+                        .tooltip_value(|_: &RecordChartPoint, minutes| {
+                            format_chart_minutes(minutes).into()
+                        })
+                        .interactive(settings.chart_interactions_enabled)
+                        .appear(settings.animations_enabled),
+                )
+                .into_any_element()
+        };
 
         let chart_card = GroupBox::new().title("Playtime chart").child(
             v_flex()
                 .w_full()
                 .gap_3()
+                .child(filters)
                 .child(
                     div()
-                        .text_sm()
+                        .text_xs()
                         .text_color(cx.theme().muted_foreground)
                         .child(format!(
-                            "{} – {} · by {}",
+                            "{} – {} · by {} · available {} – {}",
+                            start.format("%Y-%m-%d"),
+                            end.format("%Y-%m-%d"),
+                            if by_month { "month" } else { "day" },
                             first.format("%Y-%m-%d"),
                             last.format("%Y-%m-%d"),
-                            if by_month { "month" } else { "day" },
                         )),
                 )
-                .child(chart),
+                .child(chart_body),
         );
 
         v_flex()
