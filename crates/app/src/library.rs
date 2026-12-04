@@ -1046,6 +1046,13 @@ impl LibraryView {
             .into_iter()
             .map(|game| game.id)
             .collect();
+        self.selection_anchor = None;
+        cx.notify();
+    }
+
+    fn unselect_all(&mut self, cx: &mut Context<Self>) {
+        self.selection.clear();
+        self.selection_anchor = None;
         cx.notify();
     }
 
@@ -1474,6 +1481,7 @@ impl LibraryView {
                 }
             });
         let weak_all = cx.entity().downgrade();
+        let weak_none = cx.entity().downgrade();
         let weak_delete = cx.entity().downgrade();
         let weak_cancel = cx.entity().downgrade();
 
@@ -1498,6 +1506,17 @@ impl LibraryView {
                     .on_click(move |_, _, cx| {
                         if let Some(view) = weak_all.upgrade() {
                             view.update(cx, |view, cx| view.select_all_visible(cx));
+                        }
+                    }),
+            )
+            .child(
+                Button::new("batch-unselect-all")
+                    .ghost()
+                    .label("Unselect all")
+                    .disabled(count == 0)
+                    .on_click(move |_, _, cx| {
+                        if let Some(view) = weak_none.upgrade() {
+                            view.update(cx, |view, cx| view.unselect_all(cx));
                         }
                     }),
             )
