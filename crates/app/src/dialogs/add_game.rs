@@ -244,8 +244,9 @@ impl AddGameView {
         game.exe_path = self.exe_path.clone();
         let game_id = game.id.clone();
         let source = game.source.clone();
-        let token =
-            Some(crate::settings::Settings::load().bangumi_token).filter(|t| !t.is_empty());
+        let settings = crate::settings::Settings::load();
+        let token = Some(settings.bangumi_token.clone()).filter(|t| !t.is_empty());
+        let locale = crate::scraper::dlsite::Locale::from_language(&settings.language);
         let pool = cx.global::<crate::db::Database>().0.clone();
         let handle = window.window_handle();
         log::info!("adding game {game_id} from {source}");
@@ -257,14 +258,15 @@ impl AddGameView {
                         let mut cover = String::new();
                         let mut banner = String::new();
                         if let Ok(url) =
-                            crate::scraper::fetch_cover(&source, &game_id, token.clone()).await
+                            crate::scraper::fetch_cover(&source, &game_id, token.clone(), locale)
+                                .await
                             && let Some(path) =
                                 crate::images::download_cover(&url, &game_id).await
                         {
                             cover = path;
                         }
                         if let Ok(url) =
-                            crate::scraper::fetch_banner(&source, &game_id, token).await
+                            crate::scraper::fetch_banner(&source, &game_id, token, locale).await
                             && let Some(path) =
                                 crate::images::download_banner(&url, &game_id).await
                         {

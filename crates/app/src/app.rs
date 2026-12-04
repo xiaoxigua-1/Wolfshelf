@@ -76,7 +76,9 @@ pub fn refresh_game_metadata(id: String, window: &mut Window, cx: &mut App) {
     let query = game.id.clone();
     log::info!("refreshing metadata for {} ({source})", game.id);
     let pool = cx.global::<crate::db::Database>().0.clone();
-    let token = Some(crate::settings::Settings::load().bangumi_token).filter(|t| !t.is_empty());
+    let settings = crate::settings::Settings::load();
+    let token = Some(settings.bangumi_token.clone()).filter(|t| !t.is_empty());
+    let locale = crate::scraper::dlsite::Locale::from_language(&settings.language);
     let handle = window.window_handle();
     // Start from the existing entry so refresh only replaces metadata fields and
     // keeps user-owned state (playtime, score, status, dir, cover).
@@ -86,7 +88,13 @@ pub fn refresh_game_metadata(id: String, window: &mut Window, cx: &mut App) {
         let updated = cx
             .background_spawn(async move {
                 crate::runtime::block_on(async {
-                    let meta = match crate::scraper::fetch_metadata(&source, &query, token.clone()).await
+                    let meta = match crate::scraper::fetch_metadata(
+                        &source,
+                        &query,
+                        token.clone(),
+                        locale,
+                    )
+                    .await
                     {
                         Ok(Some(meta)) => meta,
                         Ok(None) => return Err("no metadata found".to_string()),
@@ -106,7 +114,7 @@ pub fn refresh_game_metadata(id: String, window: &mut Window, cx: &mut App) {
                         || !std::path::Path::new(&game.cover_path).exists();
                     if cover_missing
                         && let Ok(url) =
-                            crate::scraper::fetch_cover(&source, &game.id, token.clone()).await
+                            crate::scraper::fetch_cover(&source, &game.id, token.clone(), locale).await
                         && let Some(path) =
                             crate::images::download_cover(&url, &game.id).await
                     {
@@ -117,7 +125,7 @@ pub fn refresh_game_metadata(id: String, window: &mut Window, cx: &mut App) {
                         || !std::path::Path::new(&game.banner_path).exists();
                     if banner_missing
                         && let Ok(url) =
-                            crate::scraper::fetch_banner(&source, &game.id, token).await
+                            crate::scraper::fetch_banner(&source, &game.id, token, locale).await
                         && let Some(path) =
                             crate::images::download_banner(&url, &game.id).await
                     {

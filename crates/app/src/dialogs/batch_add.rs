@@ -200,7 +200,9 @@ impl BatchAddView {
         } else {
             id.clone()
         };
-        let token = Some(crate::settings::Settings::load().bangumi_token).filter(|t| !t.is_empty());
+        let settings = crate::settings::Settings::load();
+        let token = Some(settings.bangumi_token.clone()).filter(|t| !t.is_empty());
+        let locale = crate::scraper::dlsite::Locale::from_language(&settings.language);
         let pool = cx.global::<crate::db::Database>().0.clone();
 
         self.rows[ix].status = RowStatus::Loading;
@@ -212,7 +214,9 @@ impl BatchAddView {
             let outcome = cx
                 .background_spawn(async move {
                     crate::runtime::block_on(async {
-                        match crate::scraper::fetch_metadata(&source, &query, token.clone()).await {
+                        match crate::scraper::fetch_metadata(&source, &query, token.clone(), locale)
+                            .await
+                        {
                             Ok(Some(meta)) => {
                                 let mut game = data::game_from_dlsite(&game_id, &meta, None);
                                 game.dir_path = dir_path;
@@ -220,8 +224,13 @@ impl BatchAddView {
                                 game.source = source.clone();
                                 // Fetch + cache the cover image (best-effort).
                                 if let Ok(url) =
-                                    crate::scraper::fetch_cover(&source, &game_id, token.clone())
-                                        .await
+                                    crate::scraper::fetch_cover(
+                                        &source,
+                                        &game_id,
+                                        token.clone(),
+                                        locale,
+                                    )
+                                    .await
                                     && let Some(path) =
                                         crate::images::download_cover(&url, &game_id).await
                                 {
@@ -229,8 +238,13 @@ impl BatchAddView {
                                 }
                                 // Wide hero/banner from the first sample screenshot.
                                 if let Ok(url) =
-                                    crate::scraper::fetch_banner(&source, &game_id, token.clone())
-                                        .await
+                                    crate::scraper::fetch_banner(
+                                        &source,
+                                        &game_id,
+                                        token.clone(),
+                                        locale,
+                                    )
+                                    .await
                                     && let Some(path) =
                                         crate::images::download_banner(&url, &game_id).await
                                 {

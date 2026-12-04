@@ -6,7 +6,7 @@ use gpui_kit::component::{
     group_box::GroupBox,
     h_flex,
     input::{Input, InputState, Textarea, TextareaState},
-    select::{Select, SelectState},
+    select::{Select, SelectEvent, SelectState},
     switch::Switch,
     tab::{Tab, TabBar},
     v_flex,
@@ -28,6 +28,7 @@ pub struct ConfigView {
     language: Entity<SelectState<Vec<String>>>,
     theme_css: Entity<TextareaState>,
     scroll: ScrollHandle,
+    _subscriptions: Vec<Subscription>,
 }
 
 impl ConfigView {
@@ -38,19 +39,35 @@ impl ConfigView {
                 .placeholder("Optional Bangumi access token")
                 .default_value(settings.bangumi_token.clone())
         });
+        let languages = vec![
+            "English".to_string(),
+            "繁體中文".to_string(),
+            "简体中文".to_string(),
+            "日本語".to_string(),
+        ];
+        let language_index = languages
+            .iter()
+            .position(|l| *l == settings.language)
+            .unwrap_or(0);
         let language = cx.new(|cx| {
             SelectState::new(
-                vec![
-                    "English".to_string(),
-                    "繁體中文".to_string(),
-                    "简体中文".to_string(),
-                    "日本語".to_string(),
-                ],
-                Some(IndexPath::default()),
+                languages,
+                Some(IndexPath::new(language_index)),
                 window,
                 cx,
             )
         });
+        let mut subscriptions = Vec::new();
+        subscriptions.push(cx.subscribe(
+            &language,
+            |this, _, event: &SelectEvent<Vec<String>>, cx| {
+                if let SelectEvent::Confirm(Some(value)) = event {
+                    this.settings.language = value.clone();
+                    this.settings.save();
+                    cx.notify();
+                }
+            },
+        ));
         let theme_css = cx.new(|cx| {
             TextareaState::new(window, cx).default_value(
                 ":root {\n  --primary: hsl(223 42% 57%);\n  --radius: 0.625rem;\n}\n\n.dark {\n  --primary: hsl(223 45% 44%);\n}\n",
@@ -86,6 +103,7 @@ impl ConfigView {
             language,
             theme_css,
             scroll: ScrollHandle::new(),
+            _subscriptions: subscriptions,
         }
     }
 
@@ -96,6 +114,12 @@ impl ConfigView {
         self.settings.show_playtime = self.show_playtime;
         self.settings.animations_enabled = self.animations_enabled;
         self.settings.chart_interactions_enabled = self.chart_interactions_enabled;
+        self.settings.language = self
+            .language
+            .read(cx)
+            .selected_value()
+            .cloned()
+            .unwrap_or_else(|| "English".to_string());
         self.settings.bangumi_token = self.bangumi_token.read(cx).value().trim().to_string();
         self.settings.wolf_api_url = self.wolf_api_url.read(cx).value().trim().to_string();
         self.settings.wolf_socket = self.wolf_socket.read(cx).value().trim().to_string();

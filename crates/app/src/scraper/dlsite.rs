@@ -40,6 +40,41 @@ pub enum Locale {
 }
 
 impl Locale {
+    /// Map the app's UI language label to a DLsite locale, so tags and field
+    /// labels come back in the language the user actually sees.
+    pub fn from_language(language: &str) -> Self {
+        let language = language.trim().to_lowercase();
+        if language.contains('繁') || language.contains("traditional") || language == "zh-tw" {
+            Self::ZhTw
+        } else if language.contains('简')
+            || language.contains('簡')
+            || language.contains("simplified")
+            || language == "zh-cn"
+        {
+            Self::ZhCn
+        } else if language.contains("日本")
+            || language.contains("japanese")
+            || language == "ja"
+            || language == "jp"
+        {
+            Self::Ja
+        } else if language.contains("한국") || language.contains("korean") || language == "ko" {
+            Self::Ko
+        } else {
+            Self::En
+        }
+    }
+
+    fn accept_language(self) -> &'static str {
+        match self {
+            Self::Ja => "ja,en;q=0.8",
+            Self::ZhTw => "zh-TW,zh;q=0.9,ja;q=0.8,en;q=0.7",
+            Self::ZhCn => "zh-CN,zh;q=0.9,ja;q=0.8,en;q=0.7",
+            Self::En => "en,ja;q=0.8,zh;q=0.7",
+            Self::Ko => "ko,ja;q=0.8,en;q=0.7",
+        }
+    }
+
     fn work_type_term(self) -> &'static str {
         match self {
             Self::Ja | Self::ZhTw | Self::ZhCn => "作品形式",
@@ -320,7 +355,7 @@ impl DlsiteClient {
                 "Accept",
                 "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
             )
-            .header("Accept-Language", "zh-TW,zh;q=0.9,ja;q=0.8,en;q=0.7")
+            .header("Accept-Language", self.locale.accept_language())
             .header("Cookie", self.cookie())
             .send()
             .await?;
@@ -720,6 +755,14 @@ mod tests {
             work_url("VJ009999", Some(Locale::Ja)),
             "https://www.dlsite.com/pro/work/=/product_id/VJ009999.html?locale=ja"
         );
+    }
+
+    #[test]
+    fn maps_app_language_to_dlsite_locale() {
+        assert_eq!(Locale::from_language("English"), Locale::En);
+        assert_eq!(Locale::from_language("繁體中文"), Locale::ZhTw);
+        assert_eq!(Locale::from_language("简体中文"), Locale::ZhCn);
+        assert_eq!(Locale::from_language("日本語"), Locale::Ja);
     }
 
     #[test]

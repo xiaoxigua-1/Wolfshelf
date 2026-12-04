@@ -16,6 +16,7 @@ pub async fn fetch_metadata(
     provider: &str,
     query: &str,
     bangumi_token: Option<String>,
+    locale: dlsite::Locale,
 ) -> common::Result<Option<common::GameMetadata>> {
     let query = query.trim();
     if query.is_empty() {
@@ -77,7 +78,7 @@ pub async fn fetch_metadata(
         }
         // Default: DLsite. RJ/RE/VJ ids resolve directly.
         _ => {
-            let client = dlsite::DlsiteClient::default();
+            let client = dlsite::DlsiteClient::new(locale);
             match dlsite::extract_ids(query).first() {
                 Some(id) => client.metadata(id).await,
                 None => client.metadata_by_name(query).await,
@@ -92,6 +93,7 @@ pub async fn fetch_cover(
     provider: &str,
     id: &str,
     bangumi_token: Option<String>,
+    locale: dlsite::Locale,
 ) -> common::Result<String> {
     let id = id.trim();
     if id.is_empty() {
@@ -102,7 +104,7 @@ pub async fn fetch_cover(
         "VNDB" => vndb::VndbClient::default().cover(id).await,
         "Bangumi" => bangumi::BangumiClient::new(bangumi_token).cover(id).await,
         // DLsite (and default): RJ/RE/VJ work id.
-        _ => dlsite::DlsiteClient::default().cover(id).await,
+        _ => dlsite::DlsiteClient::new(locale).cover(id).await,
     }
 }
 
@@ -112,6 +114,7 @@ pub async fn fetch_banner(
     provider: &str,
     id: &str,
     _bangumi_token: Option<String>,
+    locale: dlsite::Locale,
 ) -> common::Result<String> {
     let id = id.trim();
     if id.is_empty() {
@@ -122,7 +125,7 @@ pub async fn fetch_banner(
         // DLsite (and default): use the first `_img_smp` screenshot, else whatever
         // image is available. `_img_main` is the 4:3 cover, so prefer samples.
         _ => {
-            let mut urls = match dlsite::DlsiteClient::default().backgrounds(id).await {
+            let mut urls = match dlsite::DlsiteClient::new(locale).backgrounds(id).await {
                 Ok(urls) => urls,
                 Err(err) => {
                     log::warn!("banner lookup failed for {id}: {err}");
