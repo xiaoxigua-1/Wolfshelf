@@ -536,6 +536,8 @@ impl LibraryView {
             let target_id = id.clone();
             let drop_target_id = id.clone();
             let weak_drop = cx.entity().downgrade();
+            let weak_drag = cx.entity().downgrade();
+            let drag_start_id = id.clone();
             let row = h_flex()
                 .id(SharedString::from(format!("collection-sort-row-{id}")))
                 .w_full()
@@ -567,6 +569,13 @@ impl LibraryView {
                         .child(format!("{count}")),
                 )
                 .on_drag(CollectionDrag(drag_id), move |_, _, _, cx| {
+                    if let Some(view) = weak_drag.upgrade() {
+                        view.update(cx, |view, cx| {
+                            view.collection_sort_dragging = Some(drag_start_id.clone());
+                            view.collection_sort_last_move = None;
+                            cx.notify();
+                        });
+                    }
                     cx.new(|_| GameDragPreview {
                         title: drag_title.clone(),
                     })
@@ -592,6 +601,11 @@ impl LibraryView {
                             matches!((from, to), (Some(f), Some(t)) if f < t)
                         })
                         .unwrap_or(false);
+                    if let Some(view) = weak_drop.upgrade() {
+                        view.update(cx, |view, cx| {
+                            view.hover_collection_sort(&drag.0, &drop_target_id, cx)
+                        });
+                    }
                     let style = style.bg(cx.theme().drop_target);
                     if after {
                         style.border_b_2().border_color(cx.theme().primary)
@@ -600,8 +614,17 @@ impl LibraryView {
                     }
                 })
                 .on_drop(cx.listener(move |this, drag: &CollectionDrag, _, cx| {
-                    this.move_collection_in_sort_mode(&drag.0, &target_id, cx);
+                    this.drop_collection_in_sort_mode(&drag.0, &target_id, cx);
                 }));
+
+            let row = if self.collection_sort_dragging.as_deref() == Some(id.as_str()) {
+                row.opacity(0.35)
+                    .border_1()
+                    .border_dashed()
+                    .border_color(cx.theme().primary)
+            } else {
+                row
+            };
 
             let offset = old_positions
                 .get(id.as_str())

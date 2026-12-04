@@ -207,6 +207,10 @@ pub struct LibraryView {
     /// Previous working order, used to animate rows into their new slots.
     collection_sort_prev_order: Vec<String>,
     collection_sort_anim: u64,
+    /// Collection currently being dragged in sort mode.
+    collection_sort_dragging: Option<String>,
+    /// Target of the last live hover reorder, so dropping there is a no-op.
+    collection_sort_last_move: Option<String>,
     showcase_scroll: ScrollHandle,
     list_scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
@@ -281,6 +285,8 @@ impl LibraryView {
             collection_sort_order: Vec::new(),
             collection_sort_prev_order: Vec::new(),
             collection_sort_anim: 0,
+            collection_sort_dragging: None,
+            collection_sort_last_move: None,
             showcase_scroll: ScrollHandle::new(),
             list_scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,

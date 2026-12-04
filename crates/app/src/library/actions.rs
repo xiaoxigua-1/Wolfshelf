@@ -636,6 +636,8 @@ impl LibraryView {
             .collect();
         self.collection_sort_prev_order = self.collection_sort_order.clone();
         self.collection_sort_anim = 0;
+        self.collection_sort_dragging = None;
+        self.collection_sort_last_move = None;
         self.collection_sort_mode = true;
         cx.notify();
     }
@@ -673,6 +675,56 @@ impl LibraryView {
         cx.notify();
     }
 
+    /// Live reorder while dragging over a row. The last target is remembered
+    /// so rows shifting under a stationary cursor do not reorder back and forth.
+    pub(super) fn hover_collection_sort(
+        &mut self,
+        dragged: &str,
+        target: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if dragged == target || self.collection_sort_last_move.as_deref() == Some(target) {
+            return;
+        }
+        let Some(from) = self
+            .collection_sort_order
+            .iter()
+            .position(|id| id == dragged)
+        else {
+            return;
+        };
+        let Some(to) = self
+            .collection_sort_order
+            .iter()
+            .position(|id| id == target)
+        else {
+            return;
+        };
+        if from == to {
+            return;
+        }
+        self.move_collection_in_sort_mode(dragged, target, cx);
+        self.collection_sort_last_move = Some(target.to_string());
+    }
+
+    /// Finish a drag in sort mode; the hover pass already placed the item,
+    /// so only targets that never triggered a hover reorder need a final move.
+    pub(super) fn drop_collection_in_sort_mode(
+        &mut self,
+        dragged: &str,
+        target: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.collection_sort_dragging = None;
+        if self.collection_sort_last_move.as_deref() == Some(target) {
+            self.collection_sort_last_move = None;
+            cx.notify();
+            return;
+        }
+        self.collection_sort_last_move = None;
+        self.move_collection_in_sort_mode(dragged, target, cx);
+    }
+
     /// Persist the working collection order and leave sort mode.
     pub(super) fn finish_collection_sort_mode(&mut self, cx: &mut Context<Self>) {
         let ids = self.collection_sort_order.clone();
@@ -685,6 +737,8 @@ impl LibraryView {
         self.collection_sort_mode = false;
         self.collection_sort_order.clear();
         self.collection_sort_prev_order.clear();
+        self.collection_sort_dragging = None;
+        self.collection_sort_last_move = None;
         cx.notify();
     }
 
@@ -693,6 +747,8 @@ impl LibraryView {
         self.collection_sort_mode = false;
         self.collection_sort_order.clear();
         self.collection_sort_prev_order.clear();
+        self.collection_sort_dragging = None;
+        self.collection_sort_last_move = None;
         cx.notify();
     }
 }
