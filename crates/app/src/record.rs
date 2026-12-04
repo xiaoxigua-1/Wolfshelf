@@ -8,10 +8,10 @@ use crate::data;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme, Icon, Sizable as _, StyledExt,
+    chart::{AreaChart, BarChart},
     group_box::GroupBox,
     h_flex,
     tab::{Tab, TabBar},
-    tooltip::Tooltip,
     v_flex,
 };
 use gpui_kit::*;
@@ -22,16 +22,19 @@ pub struct RecordView {
     sessions: Vec<crate::db::PlaySession>,
     loaded: bool,
     chart_interactions: bool,
+    chart_animations: bool,
 }
 
 impl RecordView {
     pub fn new(_: &mut Window, cx: &mut Context<Self>) -> Self {
+        let settings = crate::settings::Settings::load();
         let mut view = Self {
             tab: 0,
             scroll: ScrollHandle::new(),
             sessions: Vec::new(),
             loaded: false,
-            chart_interactions: crate::settings::Settings::load().chart_interactions_enabled,
+            chart_interactions: settings.chart_interactions_enabled,
+            chart_animations: settings.animations_enabled,
         };
         view.load_sessions(cx);
         view
@@ -39,8 +42,9 @@ impl RecordView {
 
     /// Reload recorded sessions (called when the Record page becomes visible).
     pub fn reload(&mut self, cx: &mut Context<Self>) {
-        self.chart_interactions =
-            crate::settings::Settings::load().chart_interactions_enabled;
+        let settings = crate::settings::Settings::load();
+        self.chart_interactions = settings.chart_interactions_enabled;
+        self.chart_animations = settings.animations_enabled;
         self.load_sessions(cx);
     }
 
@@ -184,134 +188,92 @@ fn format_minutes(minutes: f64) -> String {
     }
 }
 
-const PLOT_HEIGHT: f32 = 200.0;
+const PLOT_HEIGHT: f32 = 240.0;
 
-fn playtime_chart(
+fn playtime_bars(
+    id: &'static str,
+    tab: usize,
     buckets: &[(String, f64)],
     bar_width: f32,
-    label_every: usize,
+    tick_count: usize,
     interactive: bool,
+    animate: bool,
     cx: &App,
-) -> Div {
-    let max = buckets
-        .iter()
-        .map(|(_, minutes)| *minutes)
-        .fold(0.0, f64::max)
-        .max(1.0);
-    let grid = cx.theme().border;
-
-    // Horizontal grid lines at 0/25/50/75/100%.
-    let mut grid_lines = div().absolute().top_0().left_0().w_full().h_full();
-    for i in 0..=4 {
-        let top = PLOT_HEIGHT * i as f32 / 4.0;
-        grid_lines = grid_lines.child(
-            div()
-                .absolute()
-                .top(px(top))
-                .left_0()
-                .w_full()
-                .h(px(1.0))
-                .bg(hsla(grid.h, grid.s, grid.l, 0.35)),
-        );
-    }
-
-    let mut bars = h_flex()
-        .absolute()
-        .top_0()
-        .left_0()
+) -> AnyElement {
+    let primary = cx.theme().primary;
+    let data = buckets.to_vec();
+    div()
         .w_full()
-        .h_full()
-        .items_end()
-        .gap_1();
-    for (label, minutes) in buckets {
-        let height =
-            ((*minutes / max) as f32 * PLOT_HEIGHT).max(if *minutes > 0.0 { 2.0 } else { 0.0 });
-        let tip = format!("{label}: {}", format_minutes(*minutes));
-        let mut bar = div()
-            .id(SharedString::from(format!("bar-{label}")))
-            .w_full()
-            .max_w(px(bar_width))
-            .h(px(height))
-            .rounded(px(3.0))
-            .bg(if *minutes > 0.0 {
-                cx.theme().primary
-            } else {
-                cx.theme().secondary
-            });
-        if interactive {
-            bar = bar
-                .hover(|s| s.opacity(0.8))
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx));
-        }
-        bars = bars.child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .justify_end()
-                .items_center()
-                .child(bar),
-        );
-    }
-
-    let mut x_labels = h_flex().w_full().gap_1();
-    for (index, (label, _)) in buckets.iter().enumerate() {
-        let show = index % label_every == 0 || index + 1 == buckets.len();
-        x_labels = x_labels.child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .truncate()
-                .child(if show { label.clone() } else { String::new() }),
-        );
-    }
-
-    let mut y_axis = v_flex()
-        .w(px(44.0))
         .h(px(PLOT_HEIGHT))
-        .flex_shrink_0()
-        .justify_between()
-        .items_end();
-    for i in (0..=4).rev() {
-        y_axis = y_axis.child(
-            div()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .child(format_minutes(max * i as f64 / 4.0)),
-        );
-    }
-
-    h_flex()
-        .w_full()
-        .gap_2()
-        .child(y_axis)
         .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_1()
-                .child(
-                    div()
-                        .relative()
-                        .w_full()
-                        .h(px(PLOT_HEIGHT))
-                        .child(grid_lines)
-                        .child(bars),
-                )
-                .child(x_labels),
+            BarChart::new(data)
+                .id(id)
+                .appear_key(tab)
+                .band(|(label, _): &(String, f64)| label.clone())
+                .value(|(_, minutes): &(String, f64)| *minutes)
+                .label(|(label, _): &(String, f64)| label.clone())
+                .fill(move |_, _, _, _| primary)
+                .corner_radii(Corners::all(px(3.0)))
+                .max_band_width(px(bar_width))
+                .value_axis(true)
+                .value_tick_count(4)
+                .value_tick_format(|value| format_minutes(value))
+                .grid(true)
+                .grid_dashed(true)
+                .band_tick_count(tick_count)
+                .tooltip_title(|(label, _): &(String, f64)| label.clone().into())
+                .tooltip_value(|_: &(String, f64), value| format_minutes(value).into())
+                .interactive(interactive)
+                .appear(animate),
         )
+        .into_any_element()
+}
+
+fn playtime_area(
+    id: &'static str,
+    tab: usize,
+    buckets: &[(String, f64)],
+    tick_count: usize,
+    interactive: bool,
+    animate: bool,
+    cx: &App,
+) -> AnyElement {
+    let primary = cx.theme().primary;
+    let data = buckets.to_vec();
+    div()
+        .w_full()
+        .h(px(PLOT_HEIGHT))
+        .child(
+            AreaChart::new(data)
+                .id(id)
+                .appear_key(tab)
+                .x(|(label, _): &(String, f64)| label.clone())
+                .y(|(_, minutes): &(String, f64)| *minutes)
+                .stroke(primary)
+                .fill(primary.opacity(0.3))
+                .grid(true)
+                .grid_dashed(true)
+                .y_axis(true)
+                .y_tick_count(4)
+                .y_tick_format(|value| format_minutes(value))
+                .x_tick_count(tick_count)
+                .tooltip_title(|(label, _): &(String, f64)| label.clone().into())
+                .tooltip_value(|_: &(String, f64), _, value| format_minutes(value).into())
+                .interactive(interactive)
+                .appear(animate),
+        )
+        .into_any_element()
 }
 
 fn time_report(
     tab: usize,
     buckets: Vec<(String, f64)>,
     interactive: bool,
+    animate: bool,
     cx: &App,
 ) -> AnyElement {
     let now = Local::now();
-    let (title, subtitle, bar_width, label_every) = match tab {
+    let (title, subtitle, bar_width, tick_count) = match tab {
         1 => {
             let (year, month) = months_back(now.year(), now.month(), 11);
             let start = chrono::NaiveDate::from_ymd_opt(year, month, 1)
@@ -321,16 +283,16 @@ fn time_report(
                 "Playtime by month",
                 format!("{start} – {}", now.format("%b %Y")),
                 34.0,
-                1,
+                12,
             )
         }
         2 => (
             "Playtime by day",
             now.format("%B %Y").to_string(),
             12.0,
-            5,
+            7,
         ),
-        _ => ("Playtime by day", "last 7 days".to_string(), 34.0, 1),
+        _ => ("Playtime by day", "last 7 days".to_string(), 34.0, 7),
     };
     let total: f64 = buckets.iter().map(|(_, minutes)| *minutes).sum();
     let active = buckets.iter().filter(|(_, minutes)| *minutes > 0.0).count();
@@ -344,6 +306,29 @@ fn time_report(
         format!("{} · {}", best.0, format_minutes(best.1))
     } else {
         "—".to_string()
+    };
+
+    let chart = if tab == 3 {
+        playtime_area(
+            "playtime-area",
+            tab,
+            &buckets,
+            tick_count,
+            interactive,
+            animate,
+            cx,
+        )
+    } else {
+        playtime_bars(
+            "playtime-bars",
+            tab,
+            &buckets,
+            bar_width,
+            tick_count,
+            interactive,
+            animate,
+            cx,
+        )
     };
 
     v_flex()
@@ -384,13 +369,7 @@ fn time_report(
                             .text_color(cx.theme().muted_foreground)
                             .child(format!("{} total · {subtitle}", format_minutes(total))),
                     )
-                    .child(playtime_chart(
-                        &buckets,
-                        bar_width,
-                        label_every,
-                        interactive,
-                        cx,
-                    )),
+                    .child(chart),
             ),
         )
         .into_any_element()
@@ -542,7 +521,13 @@ impl Render for RecordView {
                         2 => monthly_buckets(&self.sessions),
                         _ => weekly_buckets(&self.sessions),
                     };
-                    time_report(self.tab, buckets, self.chart_interactions, cx)
+                    time_report(
+                        self.tab,
+                        buckets,
+                        self.chart_interactions,
+                        self.chart_animations,
+                        cx,
+                    )
                 }
             }
             _ => crate::library::empty_state(
