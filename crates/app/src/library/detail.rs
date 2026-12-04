@@ -119,7 +119,6 @@ impl LibraryView {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let (cover_w, cover_h) = Self::cover_metrics(window);
-        let cover_offset = px(-cover_h.as_f32() * 0.32);
 
         let id = game.id.clone();
         let menu_game = game.clone();
@@ -174,11 +173,14 @@ impl LibraryView {
             .child(
                 h_flex()
                     .w_full()
+                    .relative()
                     .justify_between()
                     .items_start()
                     .gap_4()
+                    .pr(cover_w + px(24.0))
                     .child(
                         v_flex()
+                            .flex_1()
                             .gap_2()
                             .min_w_0()
                             .child(
@@ -229,10 +231,13 @@ impl LibraryView {
                             ),
                     )
                     .child(
-                        // Cover is bottom-aligned with the action buttons and
-                        // lifts up into the banner (vnite header).
+                        // Cover is anchored to the action row's bottom and
+                        // grows upward into the banner instead of pushing the
+                        // stats area down.
                         div()
-                            .mt(cover_offset)
+                            .absolute()
+                            .right_0()
+                            .bottom_0()
                             .child(self.cover_art(game, cover_w, cover_h)),
                     ),
             )
