@@ -397,12 +397,12 @@ impl LibraryView {
                 )
                 .button_props(
                     DialogButtonProps::default()
-                        .ok_text(t!("common.save"))
-                        .show_cancel(true),
+                        .ok_text(t!("common.done"))
+                        .show_cancel(false),
                 )
-                .on_ok(move |_, _, cx| {
+                .on_close(move |_, _, cx| {
                     let Some(mut game) = data::GameLibrary::game(cx, &gid_ok) else {
-                        return true;
+                        return;
                     };
                     let title = title_ok.read(cx).value().trim().to_string();
                     game.title = if title.is_empty() {
@@ -458,7 +458,6 @@ impl LibraryView {
                         }
                     })
                     .detach();
-                    true
                 })
         });
     }
