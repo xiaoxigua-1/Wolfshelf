@@ -2411,18 +2411,11 @@ impl LibraryView {
                     ))
                     .or_insert(0) += secs;
             }
-            let mut last_year: Option<i32> = None;
             for ((year, month), secs) in months {
-                if let Some(prev) = last_year
-                    && prev != year
-                {
-                    group = 1 - group;
-                }
-                last_year = Some(year);
                 points.push(RecordChartPoint {
                     label: format!("{year}-{month:02}"),
                     minutes: secs as f64 / 60.0,
-                    group,
+                    group: 0,
                 });
             }
         } else {
@@ -2519,7 +2512,7 @@ impl LibraryView {
                         .value(|point: &RecordChartPoint| point.minutes)
                         .label(|point: &RecordChartPoint| point.label.clone())
                         .fill(move |point: &RecordChartPoint, _, _, _| {
-                            if point.group == 0 {
+                            if by_month || point.group == 0 {
                                 primary
                             } else {
                                 secondary
