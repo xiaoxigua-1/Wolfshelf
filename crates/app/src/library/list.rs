@@ -874,10 +874,43 @@ impl LibraryView {
                     .gap_2()
                     .p_2()
                     .overflow_y_scrollbar();
-                if !filters.is_empty() {
-                    let lib = weak_filter.clone();
-                    menu = menu.child(
-                        h_flex().justify_end().child(
+                let mut first_group = true;
+                for (field, values) in [
+                    (FilterField::Developer, &developers),
+                    (FilterField::Source, &sources),
+                    (FilterField::Tag, &tags),
+                ] {
+                    if values.is_empty() {
+                        continue;
+                    }
+                    let mut header = h_flex()
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .pt_1()
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .w(px(3.0))
+                                        .h(px(12.0))
+                                        .rounded_full()
+                                        .bg(cx.theme().primary),
+                                )
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_semibold()
+                                        .text_color(cx.theme().foreground)
+                                        .child(field.label()),
+                                ),
+                        );
+                    if first_group && !filters.is_empty() {
+                        let lib = weak_filter.clone();
+                        header = header.child(
                             div()
                                 .id("nav-filter-clear")
                                 .px_2()
@@ -893,37 +926,10 @@ impl LibraryView {
                                         lib.update(cx, |l, cx| l.clear_filters(cx));
                                     }
                                 }),
-                        ),
-                    );
-                }
-                for (field, values) in [
-                    (FilterField::Developer, &developers),
-                    (FilterField::Source, &sources),
-                    (FilterField::Tag, &tags),
-                ] {
-                    if values.is_empty() {
-                        continue;
+                        );
                     }
-                    menu = menu.child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
-                            .pt_1()
-                            .child(
-                                div()
-                                    .w(px(3.0))
-                                    .h(px(12.0))
-                                    .rounded_full()
-                                    .bg(cx.theme().primary),
-                            )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_semibold()
-                                    .text_color(cx.theme().foreground)
-                                    .child(field.label()),
-                            ),
-                    );
+                    first_group = false;
+                    menu = menu.child(header);
                     let mut group = div()
                         .w_full()
                         .flex()
