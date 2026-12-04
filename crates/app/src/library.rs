@@ -10,6 +10,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme, Icon, IndexPath, Sizable as _, StyledExt,
     button::{Button, ButtonVariants as _},
+    chart::BarChart,
     group_box::GroupBox,
     h_flex,
     input::{Input, InputEvent, InputState},
@@ -1830,66 +1831,197 @@ impl LibraryView {
                 "Reading recorded sessions.",
             );
         };
-        if sessions.is_empty() {
+
+        // vnite aggregates record.dailyPlayTimes by day; do the same from our
+        // session rows (local date of the session start).
+        let mut per_day: std::collections::BTreeMap<chrono::NaiveDate, i64> =
+            std::collections::BTreeMap::new();
+        for session in sessions {
+            if session.duration_secs <= 0 {
+                continue;
+            }
+            if let Ok(started) = chrono::DateTime::parse_from_rfc3339(&session.started_at) {
+                let date = started.with_timezone(&chrono::Local).date_naive();
+                *per_day.entry(date).or_insert(0) += session.duration_secs;
+            }
+        }
+        if per_day.is_empty() {
             return empty_state(
                 IconName::Clock,
-                "No play history yet",
-                "Sessions for this game will appear here once recorded.",
+                "No play data yet",
+                "Playtime is recorded while a game runs through Wolf.",
             );
         }
-        let mut list = v_flex().gap_2();
-        for session in sessions {
-            let started = format_session_time(&session.started_at);
-            let ended = if session.ended_at.is_empty() {
-                "In progress".to_string()
-            } else {
-                format_session_time(&session.ended_at)
-            };
-            list = list.child(
-                h_flex()
-                    .w_full()
-                    .justify_between()
-                    .items_center()
-                    .px_3()
-                    .py_2()
-                    .rounded(px(8.0))
-                    .bg(cx.theme().secondary)
-                    .child(
-                        v_flex()
-                            .gap_0p5()
-                            .child(div().text_sm().font_medium().child(started))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(format!("→ {ended}")),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_semibold()
-                            .child(format_duration(session.duration_secs)),
-                    ),
-            );
+
+        let days: Vec<(chrono::NaiveDate, i64)> = per_day.into_iter().collect();
+        let play_days = days.len();
+        let total: i64 = days.iter().map(|(_, secs)| *secs).sum();
+        let average = total / play_days as i64;
+        let (best_date, best_secs) = days
+            .iter()
+            .max_by_key(|(_, secs)| *secs)
+            .cloned()
+            .expect("days is non-empty");
+        let first = days.first().map(|(date, _)| *date).unwrap_or(best_date);
+        let last = days.last().map(|(date, _)| *date).unwrap_or(best_date);
+
+        let record_card = GroupBox::new().title("Record").child(
+            v_flex()
+                .w_full()
+                .gap_1p5()
+                .child(div().text_sm().child(format!(
+                    "Played for {} across {} day{}, averaging {} per day.",
+                    format_duration(total),
+                    play_days,
+                    if play_days == 1 { "" } else { "s" },
+                    format_duration(average),
+                )))
+                .child(div().text_sm().child(format!(
+                    "Most immersed on {}, with {}.",
+                    best_date.format("%Y-%m-%d"),
+                    format_duration(best_secs),
+                )))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(format!(
+                            "First played {}, last played {}.",
+                            first.format("%Y-%m-%d"),
+                            last.format("%Y-%m-%d"),
+                        )),
+                ),
+        );
+
+        // vnite picks day granularity for short histories and months once the
+        // data spans more than ~60 entries (or >3 months in the 30–60 range).
+        let month_count = days
+            .iter()
+            .map(|(date, _)| (chrono::Datelike::year(date), chrono::Datelike::month(date)))
+            .collect::<HashSet<_>>()
+            .len();
+        let by_month = play_days > 60 || (play_days > 30 && month_count > 3);
+
+        let mut points: Vec<RecordChartPoint> = Vec::new();
+        let mut group = 0usize;
+        if by_month {
+            let mut months: std::collections::BTreeMap<(i32, u32), i64> =
+                std::collections::BTreeMap::new();
+            for (date, secs) in &days {
+                *months
+                    .entry((
+                        chrono::Datelike::year(date),
+                        chrono::Datelike::month(date),
+                    ))
+                    .or_insert(0) += secs;
+            }
+            let mut last_year: Option<i32> = None;
+            for ((year, month), secs) in months {
+                if let Some(prev) = last_year
+                    && prev != year
+                {
+                    group = 1 - group;
+                }
+                last_year = Some(year);
+                points.push(RecordChartPoint {
+                    label: format!("{year}-{month:02}"),
+                    minutes: secs as f64 / 60.0,
+                    group,
+                });
+            }
+        } else {
+            let mut last_month: Option<(i32, u32)> = None;
+            for (date, secs) in &days {
+                let month = (
+                    chrono::Datelike::year(date),
+                    chrono::Datelike::month(date),
+                );
+                if let Some(prev) = last_month
+                    && prev != month
+                {
+                    group = 1 - group;
+                }
+                last_month = Some(month);
+                points.push(RecordChartPoint {
+                    label: date.format("%m-%d").to_string(),
+                    minutes: *secs as f64 / 60.0,
+                    group,
+                });
+            }
         }
-        v_flex()
-            .gap_3()
+
+        let primary = cx.theme().primary;
+        let secondary = cx.theme().secondary;
+        let settings = crate::settings::Settings::load();
+        let bar_width = if by_month { 40.0 } else { 12.0 };
+        let tick_labels = points.len().clamp(2, 12);
+        let chart = div()
+            .w_full()
+            .h(px(220.0))
             .child(
-                div()
-                    .text_sm()
-                    .font_semibold()
-                    .child(format!("{} sessions", sessions.len())),
-            )
-            .child(list)
+                BarChart::new(points)
+                    .id("detail-playtime")
+                    .band(|point: &RecordChartPoint| point.label.clone())
+                    .value(|point: &RecordChartPoint| point.minutes)
+                    .label(|point: &RecordChartPoint| point.label.clone())
+                    .fill(move |point: &RecordChartPoint, _, _, _| {
+                        if point.group == 0 {
+                            primary
+                        } else {
+                            secondary
+                        }
+                    })
+                    .corner_radii(Corners::all(px(3.0)))
+                    .max_band_width(px(bar_width))
+                    .value_axis(true)
+                    .value_tick_count(4)
+                    .value_tick_format(|minutes| format_chart_minutes(minutes))
+                    .grid(true)
+                    .grid_dashed(true)
+                    .band_tick_count(tick_labels)
+                    .tooltip_title(|point: &RecordChartPoint| point.label.clone().into())
+                    .tooltip_value(|_: &RecordChartPoint, minutes| {
+                        format_chart_minutes(minutes).into()
+                    })
+                    .interactive(settings.chart_interactions_enabled)
+                    .appear(settings.animations_enabled),
+            );
+
+        let chart_card = GroupBox::new().title("Playtime chart").child(
+            v_flex()
+                .w_full()
+                .gap_3()
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(format!(
+                            "{} – {} · by {}",
+                            first.format("%Y-%m-%d"),
+                            last.format("%Y-%m-%d"),
+                            if by_month { "month" } else { "day" },
+                        )),
+                )
+                .child(chart),
+        );
+
+        v_flex()
+            .w_full()
+            .gap_5()
+            .child(record_card)
+            .child(chart_card)
     }
 }
 
-/// Format an RFC3339 timestamp for display, falling back to the raw string.
-fn format_session_time(raw: &str) -> String {
-    chrono::DateTime::parse_from_rfc3339(raw)
-        .map(|dt| dt.format("%Y-%m-%d %H:%M").to_string())
-        .unwrap_or_else(|_| raw.to_string())
+/// One bar of the per-game playtime chart.
+struct RecordChartPoint {
+    label: String,
+    minutes: f64,
+    group: usize,
+}
+
+fn format_chart_minutes(minutes: f64) -> String {
+    format_duration((minutes * 60.0).round() as i64)
 }
 
 /// Human-readable session duration.
