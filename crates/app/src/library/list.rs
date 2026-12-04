@@ -479,6 +479,7 @@ impl LibraryView {
             );
 
         let drag_title = label;
+        let drag_row = cid.clone();
         let cid_drag = cid.clone();
         let cid_drop = cid;
         let mode_weak = cx.entity().downgrade();
@@ -486,8 +487,13 @@ impl LibraryView {
             drag_hint
                 .cursor_grab()
                 .on_drag(CollectionDrag(cid_drag), move |_, _, _, cx| {
+                    let drag_row = drag_row.clone();
                     if let Some(view) = mode_weak.upgrade() {
-                        view.update(cx, |view, cx| view.start_collection_sort_mode(cx));
+                        view.update(cx, |view, cx| {
+                            view.start_collection_sort_mode(cx);
+                            view.collection_sort_dragging = Some(drag_row);
+                            cx.notify();
+                        });
                     }
                     cx.new(|_| GameDragPreview {
                         title: drag_title.clone(),
