@@ -1519,6 +1519,7 @@ impl LibraryView {
             });
         let weak_all = cx.entity().downgrade();
         let weak_none = cx.entity().downgrade();
+        let weak_refresh = cx.entity().downgrade();
         let weak_delete = cx.entity().downgrade();
         let weak_cancel = cx.entity().downgrade();
 
@@ -1558,6 +1559,23 @@ impl LibraryView {
                     }),
             )
             .child(div().flex_1())
+            .child(
+                Button::new("batch-refresh")
+                    .ghost()
+                    .label("Refresh metadata")
+                    .disabled(count == 0)
+                    .on_click(move |_, window, cx| {
+                        if let Some(view) = weak_refresh.upgrade() {
+                            let ids: Vec<String> = {
+                                let view = view.read(cx);
+                                view.selection.iter().cloned().collect()
+                            };
+                            for id in ids {
+                                crate::app::refresh_game_metadata(id, window, cx);
+                            }
+                        }
+                    }),
+            )
             .child(add_menu)
             .child(
                 Button::new("batch-delete")
