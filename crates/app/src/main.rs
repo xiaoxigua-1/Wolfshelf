@@ -13,6 +13,7 @@ mod scanner;
 mod scraper;
 mod settings;
 mod theme;
+mod util;
 mod wolf;
 
 use gpui_kit::component::TitleBar;

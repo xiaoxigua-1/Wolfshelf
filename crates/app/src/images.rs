@@ -15,12 +15,43 @@ pub fn covers_dir() -> PathBuf {
 /// extensions. Used as a fallback when the stored `cover_path` is empty (e.g.
 /// a metadata refresh cleared it) but the file is still on disk.
 pub fn cached_cover_for(id: &str) -> Option<String> {
-    probe_cached(&safe_name(id))
+    cached_with_migration(&safe_name(id), &legacy_safe_name(id))
 }
 
 /// Same as [`cached_cover_for`] but for the wide banner/hero image.
 pub fn cached_banner_for(id: &str) -> Option<String> {
-    probe_cached(&format!("{}_banner", safe_name(id)))
+    cached_with_migration(
+        &format!("{}_banner", safe_name(id)),
+        &format!("{}_banner", legacy_safe_name(id)),
+    )
+}
+
+/// Return the cached file for `stem`, migrating a legacy-named file (from
+/// before non-ASCII ids got a hash suffix) to the new name on first access.
+fn cached_with_migration(stem: &str, legacy: &str) -> Option<String> {
+    if let Some(path) = probe_cached(stem) {
+        return Some(path);
+    }
+    if stem == legacy {
+        return None;
+    }
+    let dir = covers_dir();
+    for ext in ["webp", "jpg", "jpeg", "png", "gif"] {
+        let old = dir.join(format!("{legacy}.{ext}"));
+        if old.exists() {
+            let new = dir.join(format!("{stem}.{ext}"));
+            if std::fs::rename(&old, &new).is_ok() {
+                log::debug!(
+                    "migrated image cache {} -> {}",
+                    old.display(),
+                    new.display()
+                );
+                return Some(new.to_string_lossy().into_owned());
+            }
+            return Some(old.to_string_lossy().into_owned());
+        }
+    }
+    None
 }
 
 fn probe_cached(stem: &str) -> Option<String> {
@@ -34,8 +65,29 @@ fn probe_cached(stem: &str) -> Option<String> {
     None
 }
 
-/// Sanitize a game id into a safe filename component.
+/// Sanitize a game id into a safe filename component. ASCII ids are unchanged
+/// (so existing caches keep working); ids containing path or non-ASCII
+/// characters get a stable hash suffix to avoid collisions.
 fn safe_name(id: &str) -> String {
+    let mut out = String::with_capacity(id.len());
+    let mut changed = false;
+    for c in id.chars() {
+        if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+            out.push(c);
+        } else {
+            changed = true;
+            out.push('_');
+        }
+    }
+    if changed {
+        out.push('-');
+        out.push_str(&crate::util::short_hash(id));
+    }
+    out
+}
+
+/// Old (pre-hash) filename sanitizer, kept so cached files can be migrated.
+fn legacy_safe_name(id: &str) -> String {
     id.chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
@@ -121,8 +173,17 @@ mod tests {
 
     #[test]
     fn sanitizes_ids() {
+        // ASCII provider ids are unchanged (existing caches stay valid).
         assert_eq!(safe_name("RJ01234567"), "RJ01234567");
-        assert_eq!(safe_name("local:/games/a b"), "local__games_a_b");
+        assert_eq!(safe_name("1145360"), "1145360");
+        // Paths / non-ASCII get a stable hash suffix so they can't collide.
+        let local = safe_name("local:/games/a b");
+        assert!(local.starts_with("local__games_a_b-"));
+        assert_eq!(local.len(), "local__games_a_b-".len() + 12);
+        let jp1 = safe_name("local:/games/遊戲");
+        let jp2 = safe_name("local:/games/映画");
+        assert_ne!(jp1, jp2);
+        assert_eq!(jp1, safe_name("local:/games/遊戲"));
     }
 
     #[test]

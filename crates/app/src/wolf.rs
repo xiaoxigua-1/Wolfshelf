@@ -306,16 +306,24 @@ fn resolve_session_id() -> String {
 }
 
 /// Produce a Docker-legal name fragment (`[a-zA-Z0-9][a-zA-Z0-9_.-]*`).
+/// ASCII ids are unchanged; ids with path/non-ASCII characters get a stable
+/// hash suffix so different games can't share a runner/container name.
 fn sanitize(id: &str) -> String {
-    id.chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect()
+    let mut out = String::with_capacity(id.len());
+    let mut changed = false;
+    for c in id.chars() {
+        if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
+            out.push(c);
+        } else {
+            changed = true;
+            out.push('_');
+        }
+    }
+    if changed {
+        out.push('-');
+        out.push_str(&crate::util::short_hash(id));
+    }
+    out
 }
 
 /// Resolve what to mount and which executable to launch for a game.
@@ -355,4 +363,20 @@ fn resolve_game_launch_target(game: &Game) -> Option<(PathBuf, Option<PathBuf>)>
         None
     };
     Some((path.to_path_buf(), exe))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_keeps_ascii_and_hashes_others() {
+        assert_eq!(sanitize("RJ01480824"), "RJ01480824");
+        assert_eq!(sanitize("1145360"), "1145360");
+        let a = sanitize("local:/games/遊戲");
+        assert!(a.starts_with("local__games_"));
+        let b = sanitize("local:/games/映画");
+        assert_ne!(a, b);
+        assert_eq!(a, sanitize("local:/games/遊戲"));
+    }
 }
