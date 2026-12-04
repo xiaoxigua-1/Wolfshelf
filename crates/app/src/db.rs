@@ -90,11 +90,16 @@ pub async fn open() -> Result<SqlitePool, sqlx::Error> {
         "CREATE TABLE IF NOT EXISTS collections (
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
-            sort INTEGER NOT NULL DEFAULT 0
+            sort INTEGER NOT NULL DEFAULT 0,
+            sort_by TEXT NOT NULL DEFAULT 'name'
         )",
     )
     .execute(&migrate)
     .await?;
+    // Older databases lack the per-collection wall sort mode.
+    let _ = sqlx::query("ALTER TABLE collections ADD COLUMN sort_by TEXT NOT NULL DEFAULT 'name'")
+        .execute(&migrate)
+        .await;
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS game_collections (
             game_id TEXT NOT NULL,
@@ -152,9 +157,7 @@ fn row_to_game(row: &sqlx::sqlite::SqliteRow) -> Game {
         playtime_hours: playtime_secs as f64 / 3600.0,
         last_played: row.try_get("last_played").unwrap_or_else(|_| "—".into()),
         score: row.try_get::<i64, _>("score").unwrap_or(0) as u8,
-        status: status_label
-            .parse()
-            .unwrap_or(PlayStatus::Unplayed),
+        status: status_label.parse().unwrap_or(PlayStatus::Unplayed),
         tags,
         description: row.try_get("description").unwrap_or_default(),
         poster: hue(poster_hue as f32),
@@ -233,13 +236,14 @@ pub async fn delete_game(pool: &SqlitePool, id: &str) -> Result<(), sqlx::Error>
 // Collections (user-defined grouping; many-to-many with games)
 // ---------------------------------------------------------------------------
 
-/// A user-defined collection (vnite `gameCollectionDoc`, minus per-collection
-/// sort settings which this app does not expose yet).
+/// A user-defined collection (vnite `gameCollectionDoc`: id, name, manual
+/// order and the wall sort mode chosen for it).
 #[derive(Debug, Clone)]
 pub struct Collection {
     pub id: String,
     pub name: String,
     pub sort: i64,
+    pub sort_by: String,
 }
 
 fn row_to_collection(row: &sqlx::sqlite::SqliteRow) -> Collection {
@@ -247,28 +251,31 @@ fn row_to_collection(row: &sqlx::sqlite::SqliteRow) -> Collection {
         id: row.try_get("id").unwrap_or_default(),
         name: row.try_get("name").unwrap_or_default(),
         sort: row.try_get("sort").unwrap_or(0),
+        sort_by: row
+            .try_get("sort_by")
+            .unwrap_or_else(|_| "name".to_string()),
     }
 }
 
 /// Load all collections ordered by their manual sort key.
 pub async fn load_collections(pool: &SqlitePool) -> Result<Vec<Collection>, sqlx::Error> {
-    let rows = sqlx::query("SELECT id, name, sort FROM collections ORDER BY sort, name")
+    let rows = sqlx::query("SELECT id, name, sort, sort_by FROM collections ORDER BY sort, name")
         .fetch_all(pool)
         .await?;
     Ok(rows.iter().map(row_to_collection).collect())
 }
 
 /// Create a collection with a fresh id; appended after existing ones.
-pub async fn create_collection(
-    pool: &SqlitePool,
-    name: &str,
-) -> Result<Collection, sqlx::Error> {
-    let id = format!("col-{}", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0));
+pub async fn create_collection(pool: &SqlitePool, name: &str) -> Result<Collection, sqlx::Error> {
+    let id = format!(
+        "col-{}",
+        chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+    );
     let next_sort: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(sort), 0) + 1 FROM collections")
         .fetch_one(pool)
         .await
         .unwrap_or(1);
-    sqlx::query("INSERT INTO collections (id, name, sort) VALUES (?1, ?2, ?3)")
+    sqlx::query("INSERT INTO collections (id, name, sort, sort_by) VALUES (?1, ?2, ?3, 'name')")
         .bind(&id)
         .bind(name)
         .bind(next_sort)
@@ -278,15 +285,38 @@ pub async fn create_collection(
         id,
         name: name.to_string(),
         sort: next_sort,
+        sort_by: "name".to_string(),
     })
 }
 
-/// Rename a collection.
-pub async fn rename_collection(
+/// Persist a collection's wall sort mode.
+pub async fn set_collection_sort(
     pool: &SqlitePool,
     id: &str,
-    name: &str,
+    sort_by: &str,
 ) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE collections SET sort_by = ?2 WHERE id = ?1")
+        .bind(id)
+        .bind(sort_by)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Persist the manual order of all collections.
+pub async fn reorder_collections(pool: &SqlitePool, ids: &[String]) -> Result<(), sqlx::Error> {
+    for (ix, id) in ids.iter().enumerate() {
+        sqlx::query("UPDATE collections SET sort = ?2 WHERE id = ?1")
+            .bind(id)
+            .bind(ix as i64)
+            .execute(pool)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Rename a collection.
+pub async fn rename_collection(pool: &SqlitePool, id: &str, name: &str) -> Result<(), sqlx::Error> {
     sqlx::query("UPDATE collections SET name = ?2 WHERE id = ?1")
         .bind(id)
         .bind(name)
@@ -314,13 +344,11 @@ pub async fn add_game_to_collection(
     game_id: &str,
     collection_id: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "INSERT OR IGNORE INTO game_collections (game_id, collection_id) VALUES (?1, ?2)",
-    )
-    .bind(game_id)
-    .bind(collection_id)
-    .execute(pool)
-    .await?;
+    sqlx::query("INSERT OR IGNORE INTO game_collections (game_id, collection_id) VALUES (?1, ?2)")
+        .bind(game_id)
+        .bind(collection_id)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 
@@ -339,9 +367,7 @@ pub async fn remove_game_from_collection(
 }
 
 /// Load every (game_id, collection_id) membership pair.
-pub async fn load_memberships(
-    pool: &SqlitePool,
-) -> Result<Vec<(String, String)>, sqlx::Error> {
+pub async fn load_memberships(pool: &SqlitePool) -> Result<Vec<(String, String)>, sqlx::Error> {
     let rows = sqlx::query("SELECT game_id, collection_id FROM game_collections")
         .fetch_all(pool)
         .await?;
@@ -501,7 +527,7 @@ mod tests {
         // Reuse the schema by opening against a temp file is overkill; inline here.
         sqlx::query("CREATE TABLE games (id TEXT PRIMARY KEY, title TEXT NOT NULL, original_name TEXT NOT NULL DEFAULT '', developer TEXT NOT NULL DEFAULT '', release_date TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'Unplayed', score INTEGER NOT NULL DEFAULT 0, playtime_secs INTEGER NOT NULL DEFAULT 0, last_played TEXT NOT NULL DEFAULT '—', poster_hue REAL NOT NULL DEFAULT 0, dir_path TEXT NOT NULL DEFAULT '', exe_path TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '', cover_path TEXT NOT NULL DEFAULT '', banner_path TEXT NOT NULL DEFAULT '')").execute(&pool).await.unwrap();
         sqlx::query("CREATE TABLE play_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, game_id TEXT NOT NULL, started_at TEXT NOT NULL, ended_at TEXT NOT NULL DEFAULT '', duration_secs INTEGER NOT NULL DEFAULT 0)").execute(&pool).await.unwrap();
-        sqlx::query("CREATE TABLE collections (id TEXT PRIMARY KEY, name TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0)").execute(&pool).await.unwrap();
+        sqlx::query("CREATE TABLE collections (id TEXT PRIMARY KEY, name TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0, sort_by TEXT NOT NULL DEFAULT 'name')").execute(&pool).await.unwrap();
         sqlx::query("CREATE TABLE game_collections (game_id TEXT NOT NULL, collection_id TEXT NOT NULL, PRIMARY KEY (game_id, collection_id))").execute(&pool).await.unwrap();
         pool
     }
@@ -586,6 +612,19 @@ mod tests {
             rename_collection(&pool, &c2.id, "Later").await.unwrap();
             let loaded = load_collections(&pool).await.unwrap();
             assert!(loaded.iter().any(|c| c.name == "Later"));
+
+            set_collection_sort(&pool, &c1.id, "playtime")
+                .await
+                .unwrap();
+            let loaded = load_collections(&pool).await.unwrap();
+            assert_eq!(loaded[0].sort_by, "playtime");
+
+            reorder_collections(&pool, &[c2.id.clone(), c1.id.clone()])
+                .await
+                .unwrap();
+            let loaded = load_collections(&pool).await.unwrap();
+            assert_eq!(loaded[0].id, c2.id);
+            assert_eq!(loaded[1].id, c1.id);
 
             // Deleting a collection clears its memberships.
             delete_collection(&pool, &c2.id).await.unwrap();

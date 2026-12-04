@@ -349,8 +349,132 @@ impl LibraryView {
             )
     }
 
+    /// Wall section header: collapse toggle, optional per-collection sort menu
+    /// and drag handle for reordering collections.
+    fn wall_section_header(
+        &self,
+        key: &str,
+        label: String,
+        count: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let collapsed = self.collapsed.contains(key);
+        let collection_id = key
+            .strip_prefix("col:")
+            .filter(|id| *id != "__other__")
+            .map(str::to_string);
+
+        let key_for_click = key.to_string();
+        let lead = h_flex()
+            .id(SharedString::from(format!("wall-lead-{key}")))
+            .items_center()
+            .gap_3()
+            .cursor_pointer()
+            .child(
+                Icon::new(if collapsed {
+                    IconName::ChevronRight
+                } else {
+                    IconName::ChevronDown
+                })
+                .size(px(13.0)),
+            )
+            .child(div().text_sm().font_semibold().child(label.clone()))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(format!("{count}")),
+            )
+            .on_click(
+                cx.listener(move |this, _, _, cx| this.toggle_group(key_for_click.clone(), cx)),
+            );
+
+        let mut header = h_flex()
+            .id(SharedString::from(format!("wall-head-{key}")))
+            .items_center()
+            .gap_3()
+            .child(lead)
+            .child(
+                div()
+                    .flex_1()
+                    .border_t_1()
+                    .border_dashed()
+                    .border_color(cx.theme().border),
+            );
+
+        let Some(cid) = collection_id else {
+            return header.into_any_element();
+        };
+
+        let sort = cx
+            .global::<data::GameLibrary>()
+            .collections
+            .iter()
+            .find(|c| c.id == cid)
+            .map(|c| SortBy::from_id(&c.sort_by))
+            .unwrap_or(SortBy::Name);
+        let weak_sort = cx.entity().downgrade();
+        let sort_id = cid.clone();
+        let sort_menu = Popover::new(SharedString::from(format!("wall-sort-{cid}")))
+            .trigger(
+                Button::new(SharedString::from(format!("wall-sort-btn-{cid}")))
+                    .ghost()
+                    .icon(IconName::ArrowUpDown)
+                    .tooltip(t!("sort.tooltip", sort = sort.label()).to_string()),
+            )
+            .content(move |_, _, cx| {
+                let mut menu = v_flex().min_w(px(170.0)).gap_1();
+                menu = menu.child(
+                    div()
+                        .px_2()
+                        .pt_1()
+                        .text_xs()
+                        .opacity(0.6)
+                        .child(t!("sort.by")),
+                );
+                for by in [
+                    SortBy::Name,
+                    SortBy::Playtime,
+                    SortBy::LastPlayed,
+                    SortBy::Score,
+                ] {
+                    let lib = weak_sort.clone();
+                    let cid = sort_id.clone();
+                    menu = menu.child(menu_item(
+                        SharedString::from(format!("wall-sort-{}-{}", cid, by.id_part())),
+                        by.label(),
+                        cx,
+                        move |_, cx| {
+                            if let Some(lib) = lib.upgrade() {
+                                lib.update(cx, |l, cx| l.set_collection_sort(cid.clone(), by, cx));
+                            }
+                        },
+                    ));
+                }
+                menu
+            });
+
+        let drag_title = label;
+        let cid_drag = cid.clone();
+        let cid_drop = cid;
+        header
+            .child(sort_menu)
+            .on_drag(CollectionDrag(cid_drag), move |_, _, _, cx| {
+                cx.new(|_| GameDragPreview {
+                    title: drag_title.clone(),
+                })
+            })
+            .drag_over::<CollectionDrag>(move |style, _, _, _| {
+                style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
+            })
+            .on_drop(cx.listener(move |this, drag: &CollectionDrag, _, cx| {
+                this.reorder_collection(drag.0.clone(), cid_drop.clone(), cx);
+            }))
+            .into_any_element()
+    }
+
     pub(super) fn render_showcase(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
-        let games = self.visible_games(cx);
+        let games = self.wall_games(cx);
 
         let content: AnyElement = if games.is_empty() {
             v_flex()
@@ -377,14 +501,19 @@ impl LibraryView {
             // directly beneath the collection name), with the "Uncategorized"
             // games in a trailing section at the very bottom. Empty collections
             // are skipped here (they still show in the sidebar as drop targets).
-            let groups = self.collection_groups(&games, cx);
+            let groups = self.collection_groups(&games, cx, true);
             let (poster_width, gap) = Self::wall_metrics(window);
             let mut content = v_flex().gap_6();
-            for (_key, label, members) in groups {
+            for (key, label, members) in groups {
                 if members.is_empty() {
                     continue;
                 }
                 let count = members.len();
+                let collapsed = self.collapsed.contains(&key);
+                content = content.child(self.wall_section_header(&key, label, count, cx));
+                if collapsed {
+                    continue;
+                }
                 let mut grid = div()
                     .w_full()
                     .flex()
@@ -394,9 +523,7 @@ impl LibraryView {
                 for game in &members {
                     grid = grid.child(self.poster(game, poster_width, cx));
                 }
-                content = content
-                    .child(self.section_header(label, count, cx))
-                    .child(grid);
+                content = content.child(grid);
             }
             content.into_any_element()
         };
@@ -415,11 +542,12 @@ impl LibraryView {
         &self,
         games: &[Game],
         cx: &App,
+        wall: bool,
     ) -> Vec<(String, String, Vec<Game>)> {
         let store = cx.global::<data::GameLibrary>();
         let mut groups: Vec<(String, String, Vec<Game>)> = Vec::new();
         for col in &store.collections {
-            let members: Vec<Game> = games
+            let mut members: Vec<Game> = games
                 .iter()
                 .filter(|g| {
                     store
@@ -429,9 +557,14 @@ impl LibraryView {
                 })
                 .cloned()
                 .collect();
+            if wall {
+                SortBy::from_id(&col.sort_by).apply(&mut members);
+            } else {
+                self.sort.apply(&mut members);
+            }
             groups.push((format!("col:{}", col.id), col.name.clone(), members));
         }
-        let other: Vec<Game> = games
+        let mut other: Vec<Game> = games
             .iter()
             .filter(|g| {
                 store
@@ -442,6 +575,11 @@ impl LibraryView {
             })
             .cloned()
             .collect();
+        if wall {
+            SortBy::Name.apply(&mut other);
+        } else {
+            self.sort.apply(&mut other);
+        }
         if !other.is_empty() {
             groups.push((
                 "col:__other__".to_string(),
@@ -455,7 +593,7 @@ impl LibraryView {
     /// Flat list of headers + visible rows (drives both rendering and scroll positioning).
     pub(super) fn list_layout(&self, cx: &App) -> Vec<ListEntry> {
         let games = self.visible_games(cx);
-        let groups = self.collection_groups(&games, cx);
+        let groups = self.collection_groups(&games, cx, false);
         let mut entries = Vec::new();
         for (key, label, members) in groups {
             let collapsed = self.collapsed.contains(&key);
@@ -764,6 +902,23 @@ impl LibraryView {
                             })
                             .on_drop(cx.listener(move |this, drag: &GameDrag, _, cx| {
                                 this.add_game_to_collection(drag.0.clone(), cid_drop.clone(), cx);
+                            }));
+
+                        // Drag the header itself to reorder collections.
+                        let drag_title = label.clone();
+                        let cid_drag = cid.clone();
+                        let cid_col_drop = cid.clone();
+                        header = header
+                            .on_drag(CollectionDrag(cid_drag), move |_, _, _, cx| {
+                                cx.new(|_| GameDragPreview {
+                                    title: drag_title.clone(),
+                                })
+                            })
+                            .drag_over::<CollectionDrag>(move |style, _, _, _| {
+                                style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
+                            })
+                            .on_drop(cx.listener(move |this, drag: &CollectionDrag, _, cx| {
+                                this.reorder_collection(drag.0.clone(), cid_col_drop.clone(), cx);
                             }));
 
                         let this_weak = cx.entity().downgrade();

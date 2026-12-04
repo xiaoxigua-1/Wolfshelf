@@ -54,6 +54,24 @@ impl SortBy {
             Self::Score => "score",
         }
     }
+
+    pub fn from_id(id: &str) -> Self {
+        match id {
+            "playtime" => Self::Playtime,
+            "last_played" => Self::LastPlayed,
+            "score" => Self::Score,
+            _ => Self::Name,
+        }
+    }
+
+    pub fn apply(self, games: &mut [Game]) {
+        match self {
+            Self::Name => games.sort_by(|a, b| a.title.cmp(&b.title)),
+            Self::Playtime => games.sort_by(|a, b| b.playtime_hours.total_cmp(&a.playtime_hours)),
+            Self::LastPlayed => games.sort_by(|a, b| b.last_played.cmp(&a.last_played)),
+            Self::Score => games.sort_by(|a, b| b.score.cmp(&a.score)),
+        }
+    }
 }
 
 /// Which metadata field the library filter applies to.
@@ -102,6 +120,10 @@ impl GameFilter {
 /// header (drag & drop onto a collection to add it).
 #[derive(Clone)]
 struct GameDrag(String);
+
+/// Drag payload for reordering collections (nav or wall section headers).
+#[derive(Clone)]
+struct CollectionDrag(String);
 
 /// Minimal drag preview: the game's cover thumbnail.
 struct GameDragPreview {
@@ -324,13 +346,24 @@ impl LibraryView {
                     && self.filter.as_ref().is_none_or(|f| f.matches(g))
             })
             .collect();
-        match self.sort {
-            SortBy::Name => games.sort_by(|a, b| a.title.cmp(&b.title)),
-            SortBy::Playtime => games.sort_by(|a, b| b.playtime_hours.total_cmp(&a.playtime_hours)),
-            SortBy::LastPlayed => games.sort_by(|a, b| b.last_played.cmp(&a.last_played)),
-            SortBy::Score => games.sort_by(|a, b| b.score.cmp(&a.score)),
-        }
+        self.sort.apply(&mut games);
         games
+    }
+
+    /// Games shown on the wall: only the search query applies; the nav filter
+    /// and nav sort do not affect the wall (each collection sorts itself).
+    fn wall_games(&self, cx: &App) -> Vec<Game> {
+        let q = self.query.trim().to_lowercase();
+        cx.global::<data::GameLibrary>()
+            .games
+            .iter()
+            .filter(|g| {
+                q.is_empty()
+                    || g.title.to_lowercase().contains(&q)
+                    || g.original_name.to_lowercase().contains(&q)
+            })
+            .cloned()
+            .collect()
     }
 }
 

@@ -530,10 +530,10 @@ impl LibraryView {
                 .background_spawn(async move {
                     crate::runtime::block_on(crate::db::create_collection(&pool, &name))
                         .ok()
-                        .map(|c| (c.id, c.name, c.sort))
+                        .map(|c| (c.id, c.name, c.sort, c.sort_by))
                 })
                 .await;
-            let Some((id, name, sort)) = created else {
+            let Some((id, name, sort, sort_by)) = created else {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
@@ -543,6 +543,7 @@ impl LibraryView {
                         id: id.clone(),
                         name,
                         sort,
+                        sort_by,
                     },
                 );
                 if let Some(game_id) = game {
@@ -571,6 +572,40 @@ impl LibraryView {
         let pool = cx.global::<crate::db::Database>().0.clone();
         cx.background_spawn(async move {
             let _ = crate::runtime::block_on(crate::db::delete_collection(&pool, &id));
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Set the wall sort mode for one collection (memory + DB).
+    pub(super) fn set_collection_sort(&mut self, id: String, sort: SortBy, cx: &mut Context<Self>) {
+        data::GameLibrary::set_collection_sort(cx, &id, sort.id_part());
+        let pool = cx.global::<crate::db::Database>().0.clone();
+        let sort_by = sort.id_part().to_string();
+        cx.background_spawn(async move {
+            let _ = crate::runtime::block_on(crate::db::set_collection_sort(&pool, &id, &sort_by));
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Move a collection to the dragged position and persist the new order.
+    pub(super) fn reorder_collection(
+        &mut self,
+        dragged: String,
+        target: String,
+        cx: &mut Context<Self>,
+    ) {
+        data::GameLibrary::reorder_collection(cx, &dragged, &target);
+        let ids: Vec<String> = cx
+            .global::<data::GameLibrary>()
+            .collections
+            .iter()
+            .map(|c| c.id.clone())
+            .collect();
+        let pool = cx.global::<crate::db::Database>().0.clone();
+        cx.background_spawn(async move {
+            let _ = crate::runtime::block_on(crate::db::reorder_collections(&pool, &ids));
         })
         .detach();
         cx.notify();

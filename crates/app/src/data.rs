@@ -78,7 +78,11 @@ pub struct Game {
 pub struct Collection {
     pub id: String,
     pub name: String,
+    /// Manual display order.
     pub sort: i64,
+    /// Sort mode used by the game wall for this collection (`name`,
+    /// `playtime`, `last_played`, `score`).
+    pub sort_by: String,
 }
 
 /// App-wide game store, loaded from SQLite at startup; the add-game dialogs
@@ -220,6 +224,42 @@ impl GameLibrary {
         store.collections.retain(|c| c.id != id);
         for set in store.membership.values_mut() {
             set.remove(id);
+        }
+        cx.refresh_windows();
+    }
+
+    /// Update a collection's wall sort mode in memory.
+    pub fn set_collection_sort(cx: &mut gpui_kit::App, id: &str, sort_by: &str) {
+        if let Some(c) = cx
+            .global_mut::<Self>()
+            .collections
+            .iter_mut()
+            .find(|c| c.id == id)
+        {
+            c.sort_by = sort_by.to_string();
+        }
+        cx.refresh_windows();
+    }
+
+    /// Move `dragged` to `target`'s position in the manual collection order.
+    /// Dragging downward lands after the target; dragging upward lands before.
+    pub fn reorder_collection(cx: &mut gpui_kit::App, dragged: &str, target: &str) {
+        let store = cx.global_mut::<Self>();
+        let Some(from) = store.collections.iter().position(|c| c.id == dragged) else {
+            return;
+        };
+        let Some(to) = store.collections.iter().position(|c| c.id == target) else {
+            return;
+        };
+        if from == to {
+            return;
+        }
+        let item = store.collections.remove(from);
+        store
+            .collections
+            .insert(to.min(store.collections.len()), item);
+        for (ix, collection) in store.collections.iter_mut().enumerate() {
+            collection.sort = ix as i64;
         }
         cx.refresh_windows();
     }
