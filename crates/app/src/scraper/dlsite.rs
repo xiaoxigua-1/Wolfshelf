@@ -664,17 +664,31 @@ fn parse_metadata(html: &str, url: &str, locale: Locale) -> GameMetadata {
     }
 }
 
-/// Collect `_img_main` / `_img_smp` image URLs from `[data-src]` (vnite getGameBackgrounds).
+/// Collect `_img_main` / `_img_smp` image URLs (vnite getGameBackgrounds).
+///
+/// Current DLsite pages expose these via `srcset` (one URL per attribute); the
+/// older `data-src` markup is still supported.
 fn parse_backgrounds(html: &str) -> Vec<String> {
     let doc = Html::parse_document(html);
     let mut screenshots: Vec<String> = Vec::new();
+    let mut push = |raw: &str| {
+        let url = fix_url(raw.trim());
+        if (url.contains("_img_main") || url.contains("_img_smp")) && !screenshots.contains(&url) {
+            screenshots.push(url);
+        }
+    };
     for el in doc.select(&sel("[data-src]")) {
         if let Some(src) = el.value().attr("data-src") {
-            let url = fix_url(src);
-            if (url.contains("_img_main") || url.contains("_img_smp"))
-                && !screenshots.contains(&url)
-            {
-                screenshots.push(url);
+            push(src);
+        }
+    }
+    for el in doc.select(&sel("img[srcset], source[srcset]")) {
+        if let Some(srcset) = el.value().attr("srcset") {
+            // A srcset can list several candidates ("url 1x, url 2x").
+            for candidate in srcset.split(',') {
+                if let Some(url) = candidate.split_whitespace().next() {
+                    push(url);
+                }
             }
         }
     }
@@ -783,6 +797,18 @@ mod tests {
         assert!(bgs[0].starts_with("https://"));
     }
 
+    #[test]
+    fn parses_backgrounds_from_srcset() {
+        let html = r#"
+        <img srcset="//img.dlsite.jp/x_img_main.webp">
+        <source srcset="//img.dlsite.jp/x_img_smp1.webp 1x, //img.dlsite.jp/x_img_smp1@2x.webp 2x">
+        "#;
+        let bgs = parse_backgrounds(html);
+        assert_eq!(bgs[0], "https://img.dlsite.jp/x_img_main.webp");
+        assert!(bgs.iter().any(|u| u.ends_with("_img_smp1.webp")));
+        assert!(bgs.iter().any(|u| u.contains("@2x")));
+    }
+
     /// Current DLsite layout: description lives in `section.c-productContent`
     /// blocks, info rows are `dt.c-productInfo__key` / `dd.c-productInfo__value`,
     /// tags are `a.tag_general` (dropping language options) + `a.tag_game`.
@@ -848,6 +874,19 @@ mod tests {
             println!("genres: {:?}", meta.genres);
             println!("score: {:?}", client.score(&results[0].id).await.unwrap());
             println!("cover: {}", client.cover(&results[0].id).await.unwrap());
+        });
+    }
+
+    /// Live check that current DLsite pages expose sample screenshots via
+    /// `srcset`. Run with `--ignored --nocapture`.
+    #[test]
+    #[ignore = "hits the real DLsite API"]
+    fn live_backgrounds() {
+        let client = DlsiteClient::new(Locale::Ja);
+        crate::runtime::block_on(async {
+            let bgs = client.backgrounds("RJ01480824").await.unwrap();
+            println!("backgrounds: {bgs:?}");
+            assert!(bgs.iter().any(|u| u.contains("_img_smp")));
         });
     }
 }
