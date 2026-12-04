@@ -70,6 +70,8 @@ pub struct Game {
     pub cover_path: String,
     /// Local cached wide banner/hero image path (vnite background); empty = none.
     pub banner_path: String,
+    /// Enable Proton debug logging (PROTON_LOG / PROTON_LOG_DIR) for this game.
+    pub debug_log: bool,
 }
 
 /// User-defined collection (mirrors vnite's `gameCollectionDoc` at the model
@@ -321,6 +323,7 @@ pub fn game_from_dlsite(
         source: "DLsite".to_string(),
         cover_path: String::new(),
         banner_path: String::new(),
+        debug_log: false,
     }
 }
 
@@ -344,6 +347,7 @@ pub fn local_game(id: String, title: String) -> Game {
         source: "Local".to_string(),
         cover_path: String::new(),
         banner_path: String::new(),
+        debug_log: false,
     }
 }
 

@@ -68,7 +68,10 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
         .clone()
         .filter(|id| !id.is_empty())
         .ok_or(WolfError::NoSession)?;
-    log::debug!("start_game {}: moonlight session {moonlight_session_id}", game.id);
+    log::debug!(
+        "start_game {}: moonlight session {moonlight_session_id}",
+        game.id
+    );
 
     let profile_id = client
         .list_profiles()
@@ -271,13 +274,21 @@ fn resolve_socket(settings: &Settings) -> Option<PathBuf> {
     let configured = settings.wolf_socket.trim();
     if !configured.is_empty() {
         let path = PathBuf::from(configured);
-        return Some(if path.is_dir() { path.join("wolf.sock") } else { path });
+        return Some(if path.is_dir() {
+            path.join("wolf.sock")
+        } else {
+            path
+        });
     }
     if let Ok(raw) = std::env::var("WOLF_SOCKET_PATH") {
         let raw = raw.trim();
         if !raw.is_empty() {
             let path = PathBuf::from(raw);
-            return Some(if path.is_dir() { path.join("wolf.sock") } else { path });
+            return Some(if path.is_dir() {
+                path.join("wolf.sock")
+            } else {
+                path
+            });
         }
     }
     let dir = std::env::var("XDG_RUNTIME_DIR").ok()?;

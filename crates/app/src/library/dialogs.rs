@@ -11,6 +11,7 @@ use gpui_kit::component::{
     h_flex,
     input::{Input, InputState, Textarea, TextareaState},
     menu::{PopupMenu, PopupMenuItem},
+    switch::Switch,
     v_flex,
 };
 use rust_i18n::t;
@@ -160,6 +161,7 @@ impl LibraryView {
 
         let exe_input =
             cx.new(|cx| InputState::new(window, cx).default_value(game.exe_path.clone()));
+        let debug_log = std::rc::Rc::new(std::cell::Cell::new(game.debug_log));
         let release_original = game.release_date.clone();
         let release_was_parsable = game.release_date.parse::<jiff::civil::Date>().is_ok();
 
@@ -208,6 +210,7 @@ impl LibraryView {
             let banner_ok = banner_input.clone();
             let description_ok = description_input.clone();
             let exe_ok = exe_input.clone();
+            let debug_ok = debug_log.clone();
             let gid_ok = gid.clone();
             let release_original = release_original.clone();
             let release_was_parsable = release_was_parsable;
@@ -352,7 +355,43 @@ impl LibraryView {
                                                 }
                                             },
                                         ),
-                                    )),
+                                    ))
+                                    .child(
+                                        h_flex()
+                                            .items_center()
+                                            .gap_3()
+                                            .child(
+                                                div()
+                                                    .w(px(110.0))
+                                                    .flex_shrink_0()
+                                                    .text_sm()
+                                                    .text_color(muted)
+                                                    .child(t!("properties.debug_log")),
+                                            )
+                                            .child(
+                                                h_flex()
+                                                    .flex_1()
+                                                    .items_center()
+                                                    .gap_3()
+                                                    .child(
+                                                        Switch::new("debug-log")
+                                                            .checked(debug_log.get())
+                                                            .on_change({
+                                                                let state = debug_log.clone();
+                                                                move |checked: &bool, _, cx| {
+                                                                    state.set(*checked);
+                                                                    cx.refresh_windows();
+                                                                }
+                                                            }),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .text_xs()
+                                                            .text_color(muted)
+                                                            .child(t!("properties.debug_log_desc")),
+                                                    ),
+                                            ),
+                                    ),
                             ),
                         ),
                 )
@@ -407,6 +446,7 @@ impl LibraryView {
                     game.cover_path = cover_ok.read(cx).value().trim().to_string();
                     game.banner_path = banner_ok.read(cx).value().trim().to_string();
                     game.exe_path = exe_ok.read(cx).value().trim().to_string();
+                    game.debug_log = debug_ok.get();
 
                     data::GameLibrary::replace(cx, game.clone());
                     let pool = cx.global::<crate::db::Database>().0.clone();
