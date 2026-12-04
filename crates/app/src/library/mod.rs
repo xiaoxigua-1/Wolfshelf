@@ -197,7 +197,10 @@ pub struct LibraryView {
     record_min_input: Entity<InputState>,
     /// Guard against overlapping Wolf reconciliation requests.
     syncing: bool,
+    /// Collapsed group keys in the nav list.
     collapsed: HashSet<String>,
+    /// Collapsed group keys on the game wall (independent of the nav).
+    wall_collapsed: HashSet<String>,
     showcase_scroll: ScrollHandle,
     list_scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
@@ -267,6 +270,7 @@ impl LibraryView {
             record_min_input,
             syncing: false,
             collapsed: HashSet::new(),
+            wall_collapsed: HashSet::new(),
             showcase_scroll: ScrollHandle::new(),
             list_scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
@@ -328,6 +332,13 @@ impl LibraryView {
     fn toggle_group(&mut self, key: String, cx: &mut Context<Self>) {
         if !self.collapsed.remove(&key) {
             self.collapsed.insert(key);
+        }
+        cx.notify();
+    }
+
+    fn toggle_wall_group(&mut self, key: String, cx: &mut Context<Self>) {
+        if !self.wall_collapsed.remove(&key) {
+            self.wall_collapsed.insert(key);
         }
         cx.notify();
     }

@@ -358,36 +358,37 @@ impl LibraryView {
         count: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let collapsed = self.collapsed.contains(key);
+        let collapsed = self.wall_collapsed.contains(key);
         let collection_id = key
             .strip_prefix("col:")
             .filter(|id| *id != "__other__")
             .map(str::to_string);
 
         let key_for_click = key.to_string();
-        let lead = h_flex()
-            .id(SharedString::from(format!("wall-lead-{key}")))
-            .items_center()
-            .gap_3()
-            .cursor_pointer()
-            .child(
-                Icon::new(if collapsed {
-                    IconName::ChevronRight
-                } else {
-                    IconName::ChevronDown
-                })
-                .size(px(13.0)),
-            )
-            .child(div().text_sm().font_semibold().child(label.clone()))
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(format!("{count}")),
-            )
-            .on_click(
-                cx.listener(move |this, _, _, cx| this.toggle_group(key_for_click.clone(), cx)),
-            );
+        let lead =
+            h_flex()
+                .id(SharedString::from(format!("wall-lead-{key}")))
+                .items_center()
+                .gap_3()
+                .cursor_pointer()
+                .child(
+                    Icon::new(if collapsed {
+                        IconName::ChevronRight
+                    } else {
+                        IconName::ChevronDown
+                    })
+                    .size(px(13.0)),
+                )
+                .child(div().text_sm().font_semibold().child(label.clone()))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(format!("{count}")),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.toggle_wall_group(key_for_click.clone(), cx)
+                }));
 
         let mut header = h_flex()
             .id(SharedString::from(format!("wall-head-{key}")))
@@ -509,7 +510,7 @@ impl LibraryView {
                     continue;
                 }
                 let count = members.len();
-                let collapsed = self.collapsed.contains(&key);
+                let collapsed = self.wall_collapsed.contains(&key);
                 content = content.child(self.wall_section_header(&key, label, count, cx));
                 if collapsed {
                     continue;
