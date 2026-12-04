@@ -571,60 +571,37 @@ impl LibraryView {
 
         let weak_cancel = cx.entity().downgrade();
         let weak_done = cx.entity().downgrade();
-        let header = h_flex()
+        let actions = h_flex()
             .w_full()
             .items_center()
-            .justify_between()
+            .justify_center()
+            .gap_2()
             .child(
-                v_flex()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_2xl()
-                            .font_bold()
-                            .child(t!("collection.sort_title")),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(t!("collection.drag_hint")),
-                    ),
+                Button::new("collection-sort-cancel")
+                    .ghost()
+                    .label(t!("common.cancel"))
+                    .on_click(move |_, _, cx| {
+                        if let Some(view) = weak_cancel.upgrade() {
+                            view.update(cx, |view, cx| view.cancel_collection_sort_mode(cx));
+                        }
+                    }),
             )
             .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        Button::new("collection-sort-cancel")
-                            .ghost()
-                            .label(t!("common.cancel"))
-                            .on_click(move |_, _, cx| {
-                                if let Some(view) = weak_cancel.upgrade() {
-                                    view.update(cx, |view, cx| {
-                                        view.cancel_collection_sort_mode(cx)
-                                    });
-                                }
-                            }),
-                    )
-                    .child(
-                        Button::new("collection-sort-done")
-                            .primary()
-                            .label(t!("common.done"))
-                            .on_click(move |_, _, cx| {
-                                if let Some(view) = weak_done.upgrade() {
-                                    view.update(cx, |view, cx| {
-                                        view.finish_collection_sort_mode(cx)
-                                    });
-                                }
-                            }),
-                    ),
+                Button::new("collection-sort-done")
+                    .primary()
+                    .label(t!("common.done"))
+                    .on_click(move |_, _, cx| {
+                        if let Some(view) = weak_done.upgrade() {
+                            view.update(cx, |view, cx| view.finish_collection_sort_mode(cx));
+                        }
+                    }),
             );
 
         v_flex()
             .size_full()
             .p_6()
             .gap_4()
-            .child(header)
+            .child(actions)
             .child(
                 div()
                     .id("collection-sort-list")
