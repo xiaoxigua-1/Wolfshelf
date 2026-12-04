@@ -8,7 +8,6 @@ RUN dnf install -y --nogpgcheck --repofrompath 'terra,https://repos.fyralabs.com
 RUN dnf install -y umu-launcher /usr/bin/getopt \
     mesa-libGL.i686 mesa-libEGL.i686 \
     vulkan-loader vulkan-loader.i686 \
-    mesa-libGL.i686 mesa-libEGL.i686 \
     alsa-plugins-pulseaudio.i686 dbus-libs.i686 freetype.i686 \
     mesa-vulkan-drivers mesa-vulkan-drivers.i686 && \
     dnf clean all
