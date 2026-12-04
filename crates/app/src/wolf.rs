@@ -99,10 +99,15 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
             let exe = exe.to_string_lossy().replace('\\', "/");
             env.push(format!("TARGET_EXE={container_dir}/{exe}"));
             env.push("RUN_GAMESCOPE=1".to_string());
+            env.push("WINEDEBUG=+process,+thread".to_string());
             let proton = game.proton_version.trim();
             env.push(format!(
                 "PROTONPATH={}",
-                if proton.is_empty() { "GE-Proton" } else { proton }
+                if proton.is_empty() {
+                    "GE-Proton"
+                } else {
+                    proton
+                }
             ));
             if game.debug_log {
                 env.push("PROTON_LOG=1".to_string());

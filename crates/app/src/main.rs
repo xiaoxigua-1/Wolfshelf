@@ -6,7 +6,6 @@ mod dialogs;
 mod exe;
 mod images;
 mod library;
-mod proton;
 mod record;
 mod runtime;
 #[allow(dead_code)] // search-name helpers get used when the scraper is wired in
