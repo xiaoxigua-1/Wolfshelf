@@ -15,9 +15,10 @@ use gpui_kit::component::{
     date_picker::{DatePicker, DatePickerEvent, DatePickerState},
     group_box::GroupBox,
     h_flex,
-    input::{Input, InputEvent, InputState},
+    input::{Input, InputEvent, InputState, Textarea, TextareaState},
     dialog::DialogButtonProps,
     select::{Select, SelectState},
+    scroll::ScrollableElement as _,
     WindowExt as _,
     menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
     resizable::{h_resizable, resizable_panel},
@@ -220,67 +221,264 @@ impl LibraryView {
         cx.notify();
     }
 
-    /// Persist a game's chosen executable (memory + DB).
-    fn set_game_exe(&mut self, id: String, exe_path: String, cx: &mut Context<Self>) {
-        data::GameLibrary::set_exe(cx, &id, &exe_path);
-        let pool = cx.global::<crate::db::Database>().0.clone();
-        cx.background_spawn(async move {
-            let _ = crate::runtime::block_on(crate::db::set_game_exe(&pool, &id, &exe_path));
-        })
-        .detach();
-        cx.notify();
-    }
-
-    /// Dialog to change which executable is launched for a game.
-    fn prompt_set_exe(&mut self, game_id: String, window: &mut Window, cx: &mut Context<Self>) {
+    /// vnite-style Properties dialog: edit metadata, media paths and launch
+    /// settings (including the executable) in one form. Metadata is editable
+    /// even when scraping returned nothing.
+    fn prompt_properties(&mut self, game_id: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(game) = data::GameLibrary::game(cx, &game_id) else {
             return;
         };
-        let dir = game.dir_path.clone();
-        let current = game.exe_path.clone();
-        let mut options = vec!["Auto-detect".to_string()];
-        options.extend(crate::exe::list_exes(std::path::Path::new(&dir)));
-        let selected = if current.is_empty() {
-            Some(IndexPath::default())
-        } else {
-            options
-                .iter()
-                .position(|o| o == &current)
-                .map(IndexPath::new)
+
+        let title_input =
+            cx.new(|cx| InputState::new(window, cx).default_value(game.title.clone()));
+        let original_input =
+            cx.new(|cx| InputState::new(window, cx).default_value(game.original_name.clone()));
+        let developer_input =
+            cx.new(|cx| InputState::new(window, cx).default_value(game.developer.clone()));
+        let release_input =
+            cx.new(|cx| InputState::new(window, cx).default_value(game.release_date.clone()));
+        let tags_input =
+            cx.new(|cx| InputState::new(window, cx).default_value(game.tags.join(", ")));
+        let score_input =
+            cx.new(|cx| InputState::new(window, cx).default_value(game.score.to_string()));
+        let dir_input =
+            cx.new(|cx| InputState::new(window, cx).default_value(game.dir_path.clone()));
+        let cover_input =
+            cx.new(|cx| InputState::new(window, cx).default_value(game.cover_path.clone()));
+        let banner_input =
+            cx.new(|cx| InputState::new(window, cx).default_value(game.banner_path.clone()));
+        let description_input =
+            cx.new(|cx| TextareaState::new(window, cx).default_value(game.description.clone()));
+
+        let status_options: Vec<String> =
+            PlayStatus::ALL.iter().map(|s| s.to_string()).collect();
+        let status_selected = status_options
+            .iter()
+            .position(|s| *s == game.status.to_string())
+            .map(IndexPath::new);
+        let status_select =
+            cx.new(|cx| SelectState::new(status_options, status_selected, window, cx));
+
+        let mut exe_options = vec!["Auto-detect".to_string()];
+        exe_options.extend(crate::exe::list_exes(std::path::Path::new(&game.dir_path)));
+        if !game.exe_path.is_empty() && !exe_options.iter().any(|o| o == &game.exe_path) {
+            exe_options.push(game.exe_path.clone());
+        }
+        let exe_selected = exe_options
+            .iter()
+            .position(|o| {
+                o == &game.exe_path || (game.exe_path.is_empty() && o == "Auto-detect")
+            })
+            .map(IndexPath::new);
+        let exe_select = cx.new(|cx| SelectState::new(exe_options, exe_selected, window, cx));
+
+        let muted = cx.theme().muted_foreground;
+        let field = move |label: &'static str, el: AnyElement| {
+            h_flex()
+                .items_center()
+                .gap_3()
+                .child(
+                    div()
+                        .w(px(110.0))
+                        .flex_shrink_0()
+                        .text_sm()
+                        .text_color(muted)
+                        .child(label),
+                )
+                .child(div().flex_1().min_w_0().child(el))
         };
-        let select = cx.new(|cx| SelectState::new(options, selected, window, cx));
-        let weak = cx.entity().downgrade();
-        let select_for_build = select.clone();
+
         let gid = game_id.clone();
-        let dir_for_ok = dir.clone();
+        let title_for_dialog = game.title.clone();
         window.open_dialog(cx, move |dialog, _, _| {
+            let dir_auto = dir_input.clone();
+            let exe_auto = exe_select.clone();
+
+            let title_ok = title_input.clone();
+            let original_ok = original_input.clone();
+            let developer_ok = developer_input.clone();
+            let release_ok = release_input.clone();
+            let tags_ok = tags_input.clone();
+            let score_ok = score_input.clone();
+            let dir_ok = dir_input.clone();
+            let cover_ok = cover_input.clone();
+            let banner_ok = banner_input.clone();
+            let description_ok = description_input.clone();
+            let status_ok = status_select.clone();
+            let exe_ok = exe_select.clone();
+            let gid_ok = gid.clone();
+
             dialog
-                .title("Set executable")
-                .width(px(480.0))
-                .child(Select::new(&select_for_build))
+                .title(format!("Properties — {title_for_dialog}"))
+                .width(px(640.0))
+                .child(
+                    v_flex()
+                        .w_full()
+                        .gap_4()
+                        .max_h(px(540.0))
+                        .overflow_y_scrollbar()
+                        .child(
+                            GroupBox::new().title("Information").child(
+                                v_flex()
+                                    .gap_2()
+                                    .child(field(
+                                        "Title",
+                                        Input::new(&title_input).into_any_element(),
+                                    ))
+                                    .child(field(
+                                        "Original title",
+                                        Input::new(&original_input).into_any_element(),
+                                    ))
+                                    .child(field(
+                                        "Developer",
+                                        Input::new(&developer_input).into_any_element(),
+                                    ))
+                                    .child(field(
+                                        "Release date",
+                                        Input::new(&release_input).into_any_element(),
+                                    ))
+                                    .child(field(
+                                        "Tags",
+                                        Input::new(&tags_input).into_any_element(),
+                                    ))
+                                    .child(field(
+                                        "Score (0-10)",
+                                        Input::new(&score_input).into_any_element(),
+                                    ))
+                                    .child(field(
+                                        "Status",
+                                        Select::new(&status_select).into_any_element(),
+                                    ))
+                                    .child(field(
+                                        "Description",
+                                        div()
+                                            .h(px(120.0))
+                                            .child(Textarea::new(&description_input))
+                                            .into_any_element(),
+                                    )),
+                            ),
+                        )
+                        .child(
+                            GroupBox::new().title("Media").child(
+                                v_flex()
+                                    .gap_2()
+                                    .child(field(
+                                        "Cover path",
+                                        Input::new(&cover_input).into_any_element(),
+                                    ))
+                                    .child(field(
+                                        "Banner path",
+                                        Input::new(&banner_input).into_any_element(),
+                                    )),
+                            ),
+                        )
+                        .child(
+                            GroupBox::new().title("Launch").child(
+                                v_flex()
+                                    .gap_2()
+                                    .child(field(
+                                        "Game folder",
+                                        Input::new(&dir_input).into_any_element(),
+                                    ))
+                                    .child(field(
+                                        "Executable",
+                                        h_flex()
+                                            .gap_2()
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .child(Select::new(&exe_select)),
+                                            )
+                                            .child(
+                                                Button::new("exe-detect")
+                                                    .label("Detect")
+                                                    .outline()
+                                                    .on_click(move |_, window, cx| {
+                                                        let dir = dir_auto
+                                                            .read(cx)
+                                                            .value()
+                                                            .to_string();
+                                                        let mut options =
+                                                            vec!["Auto-detect".to_string()];
+                                                        options.extend(crate::exe::list_exes(
+                                                            std::path::Path::new(&dir),
+                                                        ));
+                                                        exe_auto.update(cx, |state, cx| {
+                                                            state.set_items(options, window, cx)
+                                                        });
+                                                    }),
+                                            )
+                                            .into_any_element(),
+                                    )),
+                            ),
+                        ),
+                )
                 .button_props(
                     DialogButtonProps::default()
                         .ok_text("Save")
                         .show_cancel(true),
                 )
-                .on_ok({
-                    let select = select.clone();
-                    let weak = weak.clone();
-                    let gid = gid.clone();
-                    let dir = dir_for_ok.clone();
-                    move |_, _, cx| {
-                        let choice = select.read(cx).selected_value().cloned().unwrap_or_default();
-                        let exe = if choice.is_empty() || choice == "Auto-detect" {
-                            crate::exe::find_best_exe(std::path::Path::new(&dir))
-                                .unwrap_or_default()
-                        } else {
-                            choice
-                        };
-                        if let Some(view) = weak.upgrade() {
-                            view.update(cx, |v, cx| v.set_game_exe(gid.clone(), exe.clone(), cx));
+                .on_ok(move |_, _, cx| {
+                    let Some(mut game) = data::GameLibrary::game(cx, &gid_ok) else {
+                        return true;
+                    };
+                    let title = title_ok.read(cx).value().trim().to_string();
+                    game.title = if title.is_empty() {
+                        game.id.clone()
+                    } else {
+                        title
+                    };
+                    game.original_name = original_ok.read(cx).value().trim().to_string();
+                    game.developer = developer_ok.read(cx).value().trim().to_string();
+                    game.release_date = release_ok.read(cx).value().trim().to_string();
+                    game.tags = tags_ok
+                        .read(cx)
+                        .value()
+                        .split([',', '，'])
+                        .map(str::trim)
+                        .filter(|tag| !tag.is_empty())
+                        .map(str::to_string)
+                        .collect();
+                    game.score = score_ok
+                        .read(cx)
+                        .value()
+                        .trim()
+                        .parse::<u8>()
+                        .unwrap_or(game.score)
+                        .min(10);
+                    game.status = status_ok
+                        .read(cx)
+                        .selected_value()
+                        .and_then(|value| value.parse::<PlayStatus>().ok())
+                        .unwrap_or(game.status);
+                    game.description = description_ok.read(cx).value().to_string();
+                    game.dir_path = dir_ok.read(cx).value().trim().to_string();
+                    game.cover_path = cover_ok.read(cx).value().trim().to_string();
+                    game.banner_path = banner_ok.read(cx).value().trim().to_string();
+                    let exe_choice = exe_ok
+                        .read(cx)
+                        .selected_value()
+                        .cloned()
+                        .unwrap_or_default();
+                    game.exe_path = if exe_choice.is_empty() || exe_choice == "Auto-detect" {
+                        crate::exe::find_best_exe(std::path::Path::new(&game.dir_path))
+                            .unwrap_or_default()
+                    } else {
+                        exe_choice
+                    };
+
+                    data::GameLibrary::replace(cx, game.clone());
+                    let pool = cx.global::<crate::db::Database>().0.clone();
+                    cx.background_spawn(async move {
+                        if let Err(err) =
+                            crate::runtime::block_on(crate::db::upsert_game(&pool, &game))
+                        {
+                            log::error!("failed to save game properties: {err}");
                         }
-                        true
-                    }
+                    })
+                    .detach();
+                    true
                 })
         });
     }
@@ -1043,13 +1241,13 @@ impl LibraryView {
             crate::app::refresh_game_metadata(gid_refresh.clone(), window, cx);
         }));
 
-        // Change which executable is launched for this game.
-        let this_exe = this.clone();
-        let gid_exe = game_id.clone();
-        menu = menu.item(PopupMenuItem::new("Set executable…").on_click(move |_, window, cx| {
-            if let Some(view) = this_exe.upgrade() {
-                let gid = gid_exe.clone();
-                view.update(cx, |v, cx| v.prompt_set_exe(gid, window, cx));
+        // Edit metadata, media and launch settings (incl. executable).
+        let this_props = this.clone();
+        let gid_props = game_id.clone();
+        menu = menu.item(PopupMenuItem::new("Properties…").on_click(move |_, window, cx| {
+            if let Some(view) = this_props.upgrade() {
+                let gid = gid_props.clone();
+                view.update(cx, |v, cx| v.prompt_properties(gid, window, cx));
             }
         }));
 

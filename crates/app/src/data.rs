@@ -143,11 +143,11 @@ impl GameLibrary {
         cx.refresh_windows();
     }
 
-    /// Update a game's chosen executable in memory (DB write is separate).
-    pub fn set_exe(cx: &mut gpui_kit::App, id: &str, exe_path: &str) {
+    /// Replace a game's editable fields in memory (DB write is separate).
+    pub fn replace(cx: &mut gpui_kit::App, game: Game) {
         let store = cx.global_mut::<Self>();
-        if let Some(game) = store.games.iter_mut().find(|g| g.id == id) {
-            game.exe_path = exe_path.to_string();
+        if let Some(existing) = store.games.iter_mut().find(|g| g.id == game.id) {
+            *existing = game;
         }
         cx.refresh_windows();
     }

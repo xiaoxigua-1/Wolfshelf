@@ -212,16 +212,6 @@ pub async fn upsert_game(pool: &SqlitePool, game: &Game) -> Result<(), sqlx::Err
     Ok(())
 }
 
-/// Update just the chosen executable for a game.
-pub async fn set_game_exe(pool: &SqlitePool, id: &str, exe_path: &str) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE games SET exe_path = ?1 WHERE id = ?2")
-        .bind(exe_path)
-        .bind(id)
-        .execute(pool)
-        .await?;
-    Ok(())
-}
-
 /// Delete a game and its play history + collection memberships.
 pub async fn delete_game(pool: &SqlitePool, id: &str) -> Result<(), sqlx::Error> {
     sqlx::query("DELETE FROM play_sessions WHERE game_id = ?1")
