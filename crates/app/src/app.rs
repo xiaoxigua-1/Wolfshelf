@@ -18,6 +18,7 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{base::InteractiveElementExt as _, *};
+use rust_i18n::t;
 
 gpui_kit::actions!(wolfshelf, [AddSingleGame, AddBatchGames, ImportSteam]);
 
@@ -42,10 +43,10 @@ pub fn confirm_delete_game(id: String, title: String, window: &mut Window, cx: &
         let id = id.clone();
         let title = title.clone();
         alert
-            .title(format!("Delete “{title}”?"))
-            .description("This removes the game and its play history from your library.")
+            .title(t!("delete.title", title = title).to_string())
+            .description(t!("delete.description"))
             .confirm()
-            .ok_text("Delete")
+            .ok_text(t!("common.delete"))
             .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
             .on_ok(move |_, _, cx| {
                 let pool = cx.global::<crate::db::Database>().0.clone();
@@ -114,9 +115,9 @@ pub fn refresh_game_metadata(id: String, window: &mut Window, cx: &mut App) {
                         || !std::path::Path::new(&game.cover_path).exists();
                     if cover_missing
                         && let Ok(url) =
-                            crate::scraper::fetch_cover(&source, &game.id, token.clone(), locale).await
-                        && let Some(path) =
-                            crate::images::download_cover(&url, &game.id).await
+                            crate::scraper::fetch_cover(&source, &game.id, token.clone(), locale)
+                                .await
+                        && let Some(path) = crate::images::download_cover(&url, &game.id).await
                     {
                         game.cover_path = path;
                     }
@@ -126,8 +127,7 @@ pub fn refresh_game_metadata(id: String, window: &mut Window, cx: &mut App) {
                     if banner_missing
                         && let Ok(url) =
                             crate::scraper::fetch_banner(&source, &game.id, token, locale).await
-                        && let Some(path) =
-                            crate::images::download_banner(&url, &game.id).await
+                        && let Some(path) = crate::images::download_banner(&url, &game.id).await
                     {
                         game.banner_path = path;
                     }
@@ -146,11 +146,17 @@ pub fn refresh_game_metadata(id: String, window: &mut Window, cx: &mut App) {
                 }
                 cx.refresh_windows();
                 log::info!("refreshed metadata for {title} (cover/banner updated)");
-                window.push_notification(format!("Refreshed metadata for “{title}”."), cx);
+                window.push_notification(
+                    t!("notification.metadata_refreshed", title = title).to_string(),
+                    cx,
+                );
             }
             Err(err) => {
                 log::warn!("metadata refresh failed for {id}: {err}");
-                window.push_notification(format!("Refresh failed: {err}"), cx);
+                window.push_notification(
+                    t!("notification.refresh_failed", error = err).to_string(),
+                    cx,
+                );
             }
         });
     })
@@ -221,9 +227,10 @@ impl WolfshelfApp {
         id: &'static str,
         icon: IconName,
         page: Page,
-        tooltip: &'static str,
+        tooltip: impl Into<SharedString>,
         cx: &mut Context<Self>,
     ) -> Button {
+        let tooltip: SharedString = tooltip.into();
         Button::new(id)
             .ghost()
             .icon(icon)
@@ -239,27 +246,27 @@ impl WolfshelfApp {
 
     fn render_sidebar(&self, cx: &mut Context<Self>) -> Div {
         // vnite Sidebar add-game DropdownMenu: nested submenus
-        // "Add game" → single / batch, "Import from third party" → Steam.
+        // Add game → single / batch, Import from third party → Steam.
         let focus = self.focus_handle.clone();
         let add_menu = Button::new("add-game")
             .ghost()
             .icon(IconName::Plus)
-            .tooltip("Add game")
+            .tooltip(t!("add.title"))
             .dropdown_menu_with_anchor(gpui_kit::Anchor::RightCenter, move |menu, window, cx| {
                 menu.action_context(focus.clone())
-                    .submenu("Add game", window, cx, |menu, _, _| {
+                    .submenu(t!("add.title"), window, cx, |menu, _, _| {
                         menu.menu_with_icon(
-                            "Add single game",
+                            t!("add.single"),
                             Icon::new(IconName::Plus),
                             Box::new(AddSingleGame),
                         )
                         .menu_with_icon(
-                            "Add games in batch",
+                            t!("add.batch"),
                             Icon::new(IconName::FolderOpen),
                             Box::new(AddBatchGames),
                         )
                     })
-                    .submenu("Import from third party", window, cx, |menu, _, _| {
+                    .submenu(t!("add.import"), window, cx, |menu, _, _| {
                         menu.menu_with_icon(
                             "Steam",
                             Icon::new(IconName::Gamepad2),
@@ -298,14 +305,14 @@ impl WolfshelfApp {
                         "nav-library",
                         IconName::LibraryBig,
                         Page::Library,
-                        "Library",
+                        t!("nav.library"),
                         cx,
                     ))
                     .child(self.nav_button(
                         "nav-record",
                         IconName::ChartColumn,
                         Page::Record,
-                        "Records",
+                        t!("nav.records"),
                         cx,
                     )),
             )
@@ -318,7 +325,7 @@ impl WolfshelfApp {
                         "nav-config",
                         IconName::Settings,
                         Page::Config,
-                        "Settings",
+                        t!("nav.settings"),
                         cx,
                     )),
             )
@@ -385,8 +392,11 @@ impl WolfshelfApp {
                         .ghost()
                         .icon(IconName::ListFilter)
                         .tooltip(match &filter {
-                            Some(f) => format!("Filter: {} — {}", f.field.label(), f.value),
-                            None => "Filter by developer, source or tag".to_string(),
+                            Some(f) => {
+                                t!("filter.active", field = f.field.label(), value = f.value)
+                                    .to_string()
+                            }
+                            None => t!("filter.tooltip").to_string(),
                         })
                         .toggled(filter.is_some()),
                 )
@@ -397,11 +407,16 @@ impl WolfshelfApp {
                         .gap_1()
                         .overflow_y_scrollbar();
                     let lib = lib_filter.clone();
-                    menu = menu.child(menu_item("filter-all", "All games", cx, move |_, cx| {
-                        if let Some(lib) = lib.upgrade() {
-                            lib.update(cx, |l, cx| l.set_filter(None, cx));
-                        }
-                    }));
+                    menu = menu.child(menu_item(
+                        "filter-all",
+                        t!("filter.all"),
+                        cx,
+                        move |_, cx| {
+                            if let Some(lib) = lib.upgrade() {
+                                lib.update(cx, |l, cx| l.set_filter(None, cx));
+                            }
+                        },
+                    ));
                     for (field, values) in [
                         (FilterField::Developer, &developers),
                         (FilterField::Source, &sources),
@@ -428,7 +443,7 @@ impl WolfshelfApp {
                             let mut item = div()
                                 .id(SharedString::from(format!(
                                     "filter-{}-{value}",
-                                    field.label()
+                                    field.id_part()
                                 )))
                                 .px_2()
                                 .py_1()
@@ -459,11 +474,18 @@ impl WolfshelfApp {
                     Button::new("sort")
                         .ghost()
                         .icon(IconName::ArrowUpDown)
-                        .tooltip(format!("Sort: {sort}")),
+                        .tooltip(t!("sort.tooltip", sort = sort.label()).to_string()),
                 )
                 .content(move |_, _, cx| {
                     let mut menu = v_flex().min_w(px(180.0)).gap_1();
-                    menu = menu.child(div().px_2().pt_1().text_xs().opacity(0.6).child("Sort by"));
+                    menu = menu.child(
+                        div()
+                            .px_2()
+                            .pt_1()
+                            .text_xs()
+                            .opacity(0.6)
+                            .child(t!("sort.by")),
+                    );
                     for by in [
                         SortBy::Name,
                         SortBy::Playtime,
@@ -472,8 +494,8 @@ impl WolfshelfApp {
                     ] {
                         let lib = lib_sort.clone();
                         menu = menu.child(menu_item(
-                            SharedString::from(format!("sort-{by}")),
-                            by.into(),
+                            SharedString::from(format!("sort-{}", by.id_part())),
+                            by.label(),
                             cx,
                             move |_, cx| {
                                 if let Some(lib) = lib.upgrade() {
@@ -498,7 +520,7 @@ impl WolfshelfApp {
                     Button::new("library-home")
                         .ghost()
                         .icon(IconName::House)
-                        .tooltip("Library home")
+                        .tooltip(t!("library.home"))
                         .on_click(move |_, _, cx| {
                             if let Some(lib) = lib_home.upgrade() {
                                 lib.update(cx, |l, cx| l.go_home(cx));
@@ -512,9 +534,9 @@ impl WolfshelfApp {
                         .ghost()
                         .icon(IconName::Check)
                         .tooltip(if selecting {
-                            "Exit selection"
+                            t!("selection.exit")
                         } else {
-                            "Select games"
+                            t!("selection.enter")
                         })
                         .toggled(selecting)
                         .on_click(move |_, _, cx| {
@@ -559,16 +581,16 @@ impl WolfshelfApp {
                         0.45,
                         1.0,
                     )))
-                    .child(div().text_xs().child("Idle")),
+                    .child(div().text_xs().child(t!("app.idle"))),
             )
             .child(
                 Button::new("view-logs")
                     .ghost()
                     .icon(IconName::FileText)
-                    .tooltip("View logs")
+                    .tooltip(t!("logs.view"))
                     .on_click(|_, window, cx| {
                         window.open_dialog(cx, |dialog, _, _| {
-                            dialog.title("Logs").child(
+                            dialog.title(t!("logs.title")).child(
                                 v_flex()
                                     .gap_1()
                                     .text_xs()
@@ -589,9 +611,9 @@ impl WolfshelfApp {
                         IconName::Moon
                     })
                     .tooltip(if is_dark {
-                        "Switch to light mode"
+                        t!("theme.to_light")
                     } else {
-                        "Switch to dark mode"
+                        t!("theme.to_dark")
                     })
                     .on_click(move |_, _, cx| {
                         Theme::change(
@@ -638,10 +660,11 @@ impl WolfshelfApp {
 
 fn menu_item(
     id: impl Into<ElementId>,
-    label: &'static str,
+    label: impl Into<SharedString>,
     cx: &App,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
+    let label: SharedString = label.into();
     let hover_bg = cx.theme().secondary;
     div()
         .id(id)
@@ -699,7 +722,10 @@ impl Render for WolfshelfApp {
                     let width = (window.viewport_size().width * 0.45)
                         .max(px(480.0))
                         .min(px(680.0));
-                    dialog.title("Add game").width(width).child(view.clone())
+                    dialog
+                        .title(t!("add.title"))
+                        .width(width)
+                        .child(view.clone())
                 });
             }))
             .on_action(cx.listener(|_, _: &AddBatchGames, window, cx| {
@@ -709,7 +735,7 @@ impl Render for WolfshelfApp {
                     files: false,
                     directories: true,
                     multiple: false,
-                    prompt: Some("Select game library folder".into()),
+                    prompt: Some(t!("library.choose_folder").into()),
                 });
                 let handle = window.window_handle();
                 cx.spawn(async move |_, cx| {
@@ -726,7 +752,7 @@ impl Render for WolfshelfApp {
                                 .max(px(640.0))
                                 .min(px(1000.0));
                             dialog
-                                .title("Add games in batch")
+                                .title(t!("add.batch"))
                                 .width(width)
                                 .child(view.clone())
                         });
@@ -735,7 +761,7 @@ impl Render for WolfshelfApp {
                 .detach();
             }))
             .on_action(cx.listener(|_, _: &ImportSteam, window, cx| {
-                window.push_notification("Steam import is not wired up yet.", cx);
+                window.push_notification(t!("app.steam_not_ready"), cx);
             }))
             .on_action(cx.listener(|_, action: &RefreshGame, window, cx| {
                 refresh_game_metadata(action.id.clone(), window, cx);

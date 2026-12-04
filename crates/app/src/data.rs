@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use gpui_kit::{Global, Hsla, hsla};
+use rust_i18n::t;
 
 /// Play status — fixed set mirroring vnite's `record.playStatus` (there is no
 /// "wishlist" status; a wishlist is a user-defined collection instead).
@@ -22,6 +23,17 @@ pub enum PlayStatus {
 }
 
 impl PlayStatus {
+    pub fn label(self) -> String {
+        match self {
+            PlayStatus::Unplayed => t!("status.unplayed").to_string(),
+            PlayStatus::Playing => t!("status.playing").to_string(),
+            PlayStatus::Partial => t!("status.partial").to_string(),
+            PlayStatus::Finished => t!("status.finished").to_string(),
+            PlayStatus::Multiple => t!("status.multiple").to_string(),
+            PlayStatus::Shelved => t!("status.shelved").to_string(),
+        }
+    }
+
     /// All statuses in vnite's display order (`DEFAULT_PLAY_STATUS_ORDER`).
     pub const ALL: [PlayStatus; 6] = [
         PlayStatus::Unplayed,

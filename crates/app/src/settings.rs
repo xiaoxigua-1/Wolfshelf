@@ -49,6 +49,28 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// rust-i18n locale code for a UI language label.
+    pub fn locale_code(language: &str) -> &'static str {
+        let language = language.trim().to_lowercase();
+        if language.contains('繁') || language.contains("traditional") || language == "zh-tw" {
+            "zh-TW"
+        } else if language.contains('简')
+            || language.contains('簡')
+            || language.contains("simplified")
+            || language == "zh-cn"
+        {
+            "zh-CN"
+        } else if language.contains("日本")
+            || language.contains("japanese")
+            || language == "ja"
+            || language == "jp"
+        {
+            "ja"
+        } else {
+            "en"
+        }
+    }
+
     /// Load from disk, falling back to defaults on any error.
     pub fn load() -> Self {
         confy::load("wolfshelf", None).unwrap_or_default()

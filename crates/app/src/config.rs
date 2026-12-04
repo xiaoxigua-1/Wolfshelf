@@ -12,6 +12,7 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::*;
+use rust_i18n::t;
 
 pub struct ConfigView {
     pub tab: usize,
@@ -36,7 +37,7 @@ impl ConfigView {
         let settings = crate::settings::Settings::load();
         let bangumi_token = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Optional Bangumi access token")
+                .placeholder(t!("config.bangumi_placeholder"))
                 .default_value(settings.bangumi_token.clone())
         });
         let languages = vec![
@@ -50,12 +51,7 @@ impl ConfigView {
             .position(|l| *l == settings.language)
             .unwrap_or(0);
         let language = cx.new(|cx| {
-            SelectState::new(
-                languages,
-                Some(IndexPath::new(language_index)),
-                window,
-                cx,
-            )
+            SelectState::new(languages, Some(IndexPath::new(language_index)), window, cx)
         });
         let mut subscriptions = Vec::new();
         subscriptions.push(cx.subscribe(
@@ -63,7 +59,9 @@ impl ConfigView {
             |this, _, event: &SelectEvent<Vec<String>>, cx| {
                 if let SelectEvent::Confirm(Some(value)) = event {
                     this.settings.language = value.clone();
+                    rust_i18n::set_locale(crate::settings::Settings::locale_code(value));
                     this.settings.save();
+                    cx.refresh_windows();
                     cx.notify();
                 }
             },
@@ -80,12 +78,12 @@ impl ConfigView {
         });
         let wolf_socket = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("${XDG_RUNTIME_DIR}/wolf/wolf.sock")
+                .placeholder(t!("config.wolf_socket_placeholder"))
                 .default_value(settings.wolf_socket.clone())
         });
         let wolf_image = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Leave empty until a galgame image exists")
+                .placeholder(t!("config.wolf_image_placeholder"))
                 .default_value(settings.wolf_image.clone())
         });
         Self {
@@ -129,11 +127,13 @@ impl ConfigView {
 
     fn row(
         &self,
-        label: &'static str,
-        description: &'static str,
+        label: impl Into<SharedString>,
+        description: impl Into<SharedString>,
         control: impl IntoElement,
         cx: &App,
     ) -> Div {
+        let label: SharedString = label.into();
+        let description: SharedString = description.into();
         h_flex()
             .justify_between()
             .items_center()
@@ -172,12 +172,12 @@ impl Render for ConfigView {
         let tabs = TabBar::new("config-tabs")
             .underline()
             .selected_index(self.tab)
-            .child(Tab::new().label("Appearance"))
-            .child(Tab::new().label("Theme"))
-            .child(Tab::new().label("Hotkeys"))
-            .child(Tab::new().label("Wolf"))
-            .child(Tab::new().label("Scrapers"))
-            .child(Tab::new().label("About"))
+            .child(Tab::new().label(t!("config.tab.appearance")))
+            .child(Tab::new().label(t!("config.tab.theme")))
+            .child(Tab::new().label(t!("config.tab.hotkeys")))
+            .child(Tab::new().label(t!("config.tab.wolf")))
+            .child(Tab::new().label(t!("config.tab.scrapers")))
+            .child(Tab::new().label(t!("config.tab.about")))
             .on_click(cx.listener(|this, ix: &usize, _, cx| {
                 this.tab = *ix;
                 cx.notify();
@@ -188,16 +188,16 @@ impl Render for ConfigView {
                 .gap_5()
                 .child(
                     GroupBox::new()
-                        .title("Appearance")
+                        .title(t!("config.tab.appearance"))
                         .child(self.row(
-                            "Language",
-                            "Interface language",
+                            t!("config.language"),
+                            t!("config.language_desc"),
                             div().w(px(200.0)).child(Select::new(&self.language)),
                             cx,
                         ))
                         .child(self.row(
-                            "Dark mode",
-                            "Use the dark theme",
+                            t!("config.dark_mode"),
+                            t!("config.dark_mode_desc"),
                             Switch::new("dark-mode").checked(self.dark_mode).on_change(
                                 cx.listener(|this, checked: &bool, _, cx| {
                                     this.dark_mode = *checked;
@@ -218,8 +218,8 @@ impl Render for ConfigView {
                         ))
                         .child(
                             self.row(
-                                "Show recent games",
-                                "Show the recent games row on the library home",
+                                t!("config.show_recent"),
+                                t!("config.show_recent_desc"),
                                 Switch::new("show-recent")
                                     .checked(self.show_recent)
                                     .on_change(cx.listener(|this, checked: &bool, _, cx| {
@@ -232,8 +232,8 @@ impl Render for ConfigView {
                         )
                         .child(
                             self.row(
-                                "Show playtime in list",
-                                "Display total playtime next to each game",
+                                t!("config.show_playtime"),
+                                t!("config.show_playtime_desc"),
                                 Switch::new("show-playtime")
                                     .checked(self.show_playtime)
                                     .on_change(cx.listener(|this, checked: &bool, _, cx| {
@@ -246,8 +246,8 @@ impl Render for ConfigView {
                         )
                         .child(
                             self.row(
-                                "Enable animations",
-                                "Animate chart loading, tab switches, and other motion",
+                                t!("config.animations"),
+                                t!("config.animations_desc"),
                                 Switch::new("animations")
                                     .checked(self.animations_enabled)
                                     .on_change(cx.listener(|this, checked: &bool, _, cx| {
@@ -261,8 +261,8 @@ impl Render for ConfigView {
                         )
                         .child(
                             self.row(
-                                "Enable chart interactions",
-                                "Show tooltips and hover highlights on charts",
+                                t!("config.chart_interactions"),
+                                t!("config.chart_interactions_desc"),
                                 Switch::new("chart-interactions")
                                     .checked(self.chart_interactions_enabled)
                                     .on_change(cx.listener(|this, checked: &bool, _, cx| {
@@ -279,15 +279,13 @@ impl Render for ConfigView {
                 .gap_5()
                 .child(
                     GroupBox::new()
-                        .title("Custom theme CSS")
+                        .title(t!("config.custom_css"))
                         .child(
                             div()
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground)
                                 .pb_2()
-                                .child(
-                                    "Override theme tokens with CSS, like vnite's theme editor.",
-                                ),
+                                .child(t!("config.custom_css_desc")),
                         )
                         .child(div().h(px(300.0)).child(Textarea::new(&self.theme_css))),
                 )
@@ -296,57 +294,73 @@ impl Render for ConfigView {
                 .gap_5()
                 .child(
                     GroupBox::new()
-                        .title("Hotkeys")
+                        .title(t!("config.tab.hotkeys"))
                         .child(self.row(
-                            "Select all games",
-                            "Library page",
+                            t!("config.hotkey_select_all"),
+                            t!("config.library_page"),
                             self.kbd("Ctrl+A", cx),
                             cx,
                         ))
-                        .child(self.row("Clear selection", "Library page", self.kbd("Esc", cx), cx))
                         .child(self.row(
-                            "Switch report tab",
-                            "Records page",
+                            t!("config.hotkey_clear_selection"),
+                            t!("config.library_page"),
+                            self.kbd("Esc", cx),
+                            cx,
+                        ))
+                        .child(self.row(
+                            t!("config.hotkey_switch_tab"),
+                            t!("config.records_page"),
                             self.kbd("Ctrl+← / →", cx),
                             cx,
                         ))
-                        .child(self.row("Quit", "Global", self.kbd("Ctrl+Q", cx), cx)),
+                        .child(self.row(
+                            t!("config.hotkey_quit"),
+                            t!("config.global"),
+                            self.kbd("Ctrl+Q", cx),
+                            cx,
+                        )),
                 )
                 .into_any_element(),
             3 => v_flex()
                 .gap_5()
                 .child(
                     GroupBox::new()
-                        .title("Wolf")
-                        .child(self.row(
-                            "Socket path",
-                            "UNIX socket for the Wolf API — empty uses $XDG_RUNTIME_DIR/wolf/wolf.sock",
-                            div()
-                                .w(px(300.0))
-                                .child(Input::new(&self.wolf_socket).cleanable(true)),
-                            cx,
-                        ))
-                        .child(self.row(
-                            "API URL",
-                            "HTTP fallback when no socket is available",
-                            div()
-                                .w(px(300.0))
-                                .child(Input::new(&self.wolf_api_url).cleanable(true)),
-                            cx,
-                        ))
-                        .child(self.row(
-                            "Launch image",
-                            "Docker image used to launch games (empty until a galgame image exists)",
-                            div()
-                                .w(px(300.0))
-                                .child(Input::new(&self.wolf_image).cleanable(true)),
-                            cx,
-                        ))
+                        .title(t!("config.tab.wolf"))
+                        .child(
+                            self.row(
+                                t!("config.wolf_socket"),
+                                t!("config.wolf_socket_desc"),
+                                div()
+                                    .w(px(300.0))
+                                    .child(Input::new(&self.wolf_socket).cleanable(true)),
+                                cx,
+                            ),
+                        )
+                        .child(
+                            self.row(
+                                t!("config.wolf_api"),
+                                t!("config.wolf_api_desc"),
+                                div()
+                                    .w(px(300.0))
+                                    .child(Input::new(&self.wolf_api_url).cleanable(true)),
+                                cx,
+                            ),
+                        )
+                        .child(
+                            self.row(
+                                t!("config.wolf_image"),
+                                t!("config.wolf_image_desc"),
+                                div()
+                                    .w(px(300.0))
+                                    .child(Input::new(&self.wolf_image).cleanable(true)),
+                                cx,
+                            ),
+                        )
                         .child(
                             h_flex().justify_end().pt_2().child(
                                 Button::new("save-wolf")
                                     .primary()
-                                    .label("Save")
+                                    .label(t!("common.save"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.persist(cx);
                                         cx.notify();
@@ -359,12 +373,14 @@ impl Render for ConfigView {
                 .gap_5()
                 .child(
                     GroupBox::new()
-                        .title("Bangumi")
+                        .title(t!("config.bangumi"))
                         .child(
                             self.row(
-                                "Access token",
-                                "Optional — anonymous works without it (next.bgm.tv/demo/access-token)",
-                                div().w(px(280.0)).child(Input::new(&self.bangumi_token).cleanable(true)),
+                                t!("config.bangumi_token"),
+                                t!("config.bangumi_token_desc"),
+                                div()
+                                    .w(px(280.0))
+                                    .child(Input::new(&self.bangumi_token).cleanable(true)),
                                 cx,
                             ),
                         )
@@ -372,7 +388,7 @@ impl Render for ConfigView {
                             h_flex().justify_end().pt_2().child(
                                 Button::new("save-token")
                                     .primary()
-                                    .label("Save")
+                                    .label(t!("common.save"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.persist(cx);
                                         cx.notify();
@@ -397,7 +413,7 @@ impl Render for ConfigView {
                     div()
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
-                        .child("v0.1.0 — a game library manager, built with gpui-kit"),
+                        .child(t!("config.about_tagline")),
                 )
                 .into_any_element(),
         };
@@ -413,7 +429,7 @@ impl Render for ConfigView {
                     .pt_8()
                     .pb_6()
                     .gap_5()
-                    .child(div().text_2xl().font_bold().child("Settings"))
+                    .child(div().text_2xl().font_bold().child(t!("nav.settings")))
                     .child(tabs)
                     .child(content),
             )

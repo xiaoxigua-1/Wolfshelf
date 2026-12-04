@@ -8871,6 +8871,7 @@ dependencies = [
  "log",
  "regex",
  "reqwest",
+ "rust-i18n",
  "scraper",
  "serde",
  "serde_json",

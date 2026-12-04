@@ -8,33 +8,53 @@ use std::time::Duration;
 use crate::data::{self, Game, PlayStatus};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    ActiveTheme, Disableable as _, Icon, Sizable as _, StyledExt,
+    ActiveTheme, Disableable as _, Icon, Sizable as _, StyledExt, WindowExt as _,
     button::{Button, ButtonVariants as _},
-    chart::BarChart,
     calendar::Date,
+    chart::BarChart,
     date_picker::{DatePicker, DatePickerEvent, DatePickerState},
+    dialog::DialogButtonProps,
     group_box::GroupBox,
     h_flex,
     input::{Input, InputEvent, InputState, Textarea, TextareaState},
-    dialog::DialogButtonProps,
-    scroll::ScrollableElement as _,
-    WindowExt as _,
     menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
     popover::Popover,
     resizable::{h_resizable, resizable_panel},
+    scroll::ScrollableElement as _,
     tab::{Tab, TabBar},
     tooltip::Tooltip,
     v_flex,
 };
 use gpui_kit::{prelude::FluentBuilder as _, *};
+use rust_i18n::t;
 
 #[derive(Clone, Copy, PartialEq, Eq, strum::Display, strum::IntoStaticStr)]
 pub enum SortBy {
     Name,
     Playtime,
-    #[strum(serialize = "Last played")]
+    #[strum(serialize = "last_played")]
     LastPlayed,
     Score,
+}
+
+impl SortBy {
+    pub fn label(self) -> String {
+        match self {
+            Self::Name => t!("sort.name").to_string(),
+            Self::Playtime => t!("sort.playtime").to_string(),
+            Self::LastPlayed => t!("sort.last_played").to_string(),
+            Self::Score => t!("sort.score").to_string(),
+        }
+    }
+
+    pub fn id_part(self) -> &'static str {
+        match self {
+            Self::Name => "name",
+            Self::Playtime => "playtime",
+            Self::LastPlayed => "last_played",
+            Self::Score => "score",
+        }
+    }
 }
 
 /// Which metadata field the library filter applies to.
@@ -46,11 +66,19 @@ pub enum FilterField {
 }
 
 impl FilterField {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::Developer => "Developer",
-            Self::Source => "Source",
-            Self::Tag => "Tag",
+            Self::Developer => t!("filter.developer").to_string(),
+            Self::Source => t!("filter.source").to_string(),
+            Self::Tag => t!("filter.tag").to_string(),
+        }
+    }
+
+    pub fn id_part(self) -> &'static str {
+        match self {
+            Self::Developer => "developer",
+            Self::Source => "source",
+            Self::Tag => "tag",
         }
     }
 }
@@ -156,13 +184,12 @@ pub struct LibraryView {
 
 impl LibraryView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search games…"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(t!("library.search")));
         let record_start_picker =
             cx.new(|cx| DatePickerState::new(window, cx).date_format("%Y-%m-%d"));
         let record_end_picker =
             cx.new(|cx| DatePickerState::new(window, cx).date_format("%Y-%m-%d"));
-        let record_min_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("0"));
+        let record_min_input = cx.new(|cx| InputState::new(window, cx).placeholder("0"));
         let mut subscriptions = Vec::new();
         subscriptions.push(cx.subscribe(&search, |this, state, event, cx| {
             if matches!(event, InputEvent::Change) {
@@ -258,7 +285,7 @@ impl LibraryView {
         data::GameLibrary::set_status(cx, id, status);
         let pool = cx.global::<crate::db::Database>().0.clone();
         let id = id.to_string();
-        let label = status.to_string();
+        let label = status.label();
         cx.background_spawn(async move {
             let _ = crate::runtime::block_on(crate::db::set_game_status(&pool, &id, &label));
         })
@@ -269,7 +296,7 @@ impl LibraryView {
     /// Open the native picker and write the chosen path into `target`.
     fn pick_path_into(
         target: Entity<InputState>,
-        prompt: &'static str,
+        prompt: String,
         directories: bool,
         window: &mut Window,
         cx: &mut App,
@@ -300,7 +327,7 @@ impl LibraryView {
     fn clickable_path(
         value: SharedString,
         id: &'static str,
-        placeholder: &'static str,
+        placeholder: String,
         cx: &App,
         on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> AnyElement {
@@ -347,7 +374,7 @@ impl LibraryView {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Select game executable".into()),
+            prompt: Some(t!("properties.pick_exe").into()),
         });
         let handle = window.window_handle();
         cx.spawn(async move |cx| {
@@ -410,7 +437,7 @@ impl LibraryView {
         let release_was_parsable = game.release_date.parse::<jiff::civil::Date>().is_ok();
 
         let muted = cx.theme().muted_foreground;
-        let field = move |label: &'static str, el: AnyElement| {
+        let field = move |label: String, el: AnyElement| {
             h_flex()
                 .items_center()
                 .gap_3()
@@ -424,7 +451,7 @@ impl LibraryView {
                 )
                 .child(div().flex_1().min_w_0().child(el))
         };
-        let field_top = move |label: &'static str, el: AnyElement| {
+        let field_top = move |label: String, el: AnyElement| {
             h_flex()
                 .items_start()
                 .gap_3()
@@ -459,7 +486,7 @@ impl LibraryView {
             let release_was_parsable = release_was_parsable;
 
             dialog
-                .title(format!("Properties — {title_for_dialog}"))
+                .title(t!("properties.title", title = title_for_dialog).to_string())
                 .width(px(640.0))
                 .child(
                     v_flex()
@@ -469,59 +496,59 @@ impl LibraryView {
                         .max_h(px(540.0))
                         .overflow_y_scrollbar()
                         .child(
-                            GroupBox::new().title("Information").child(
+                            GroupBox::new().title(t!("common.information")).child(
                                 v_flex()
                                     .gap_2()
                                     .child(field(
-                                        "Title",
+                                        t!("properties.title_field").to_string(),
                                         Input::new(&title_input).into_any_element(),
                                     ))
                                     .child(field(
-                                        "Original title",
+                                        t!("properties.original_title").to_string(),
                                         Input::new(&original_input).into_any_element(),
                                     ))
                                     .child(field(
-                                        "Developer",
+                                        t!("properties.developer").to_string(),
                                         Input::new(&developer_input).into_any_element(),
                                     ))
                                     .child(field(
-                                        "Release date",
+                                        t!("properties.release_date").to_string(),
                                         DatePicker::new(&release_input)
                                             .placeholder("YYYY-MM-DD")
                                             .cleanable(true)
                                             .into_any_element(),
                                     ))
                                     .child(field(
-                                        "Tags",
+                                        t!("properties.tags").to_string(),
                                         Input::new(&tags_input).into_any_element(),
                                     ))
                                     .child(field(
-                                        "Score (0-10)",
+                                        t!("properties.score").to_string(),
                                         Input::new(&score_input).into_any_element(),
                                     ))
                                     .child(field_top(
-                                        "Description",
+                                        t!("properties.description").to_string(),
                                         Textarea::new(&description_input).into_any_element(),
                                     )),
                             ),
                         )
                         .child(
-                            GroupBox::new().title("Media").child(
+                            GroupBox::new().title(t!("properties.media")).child(
                                 v_flex()
                                     .gap_2()
                                     .child(field(
-                                        "Cover path",
+                                        t!("properties.cover").to_string(),
                                         Self::clickable_path(
                                             cover_input.read(cx).value(),
                                             "path-cover",
-                                            "Choose an image…",
+                                            t!("properties.choose_image").to_string(),
                                             cx,
                                             {
                                                 let target = cover_input.clone();
                                                 move |_, window, cx| {
                                                     Self::pick_path_into(
                                                         target.clone(),
-                                                        "Select cover image",
+                                                        t!("properties.pick_cover").to_string(),
                                                         false,
                                                         window,
                                                         cx,
@@ -531,18 +558,18 @@ impl LibraryView {
                                         ),
                                     ))
                                     .child(field(
-                                        "Banner path",
+                                        t!("properties.banner").to_string(),
                                         Self::clickable_path(
                                             banner_input.read(cx).value(),
                                             "path-banner",
-                                            "Choose an image…",
+                                            t!("properties.choose_image").to_string(),
                                             cx,
                                             {
                                                 let target = banner_input.clone();
                                                 move |_, window, cx| {
                                                     Self::pick_path_into(
                                                         target.clone(),
-                                                        "Select banner image",
+                                                        t!("properties.pick_banner").to_string(),
                                                         false,
                                                         window,
                                                         cx,
@@ -554,22 +581,22 @@ impl LibraryView {
                             ),
                         )
                         .child(
-                            GroupBox::new().title("Launch").child(
+                            GroupBox::new().title(t!("properties.launch")).child(
                                 v_flex()
                                     .gap_2()
                                     .child(field(
-                                        "Game folder",
+                                        t!("properties.game_folder").to_string(),
                                         Self::clickable_path(
                                             dir_input.read(cx).value(),
                                             "path-dir",
-                                            "Choose a folder…",
+                                            t!("properties.choose_folder").to_string(),
                                             cx,
                                             {
                                                 let target = dir_input.clone();
                                                 move |_, window, cx| {
                                                     Self::pick_path_into(
                                                         target.clone(),
-                                                        "Select game folder",
+                                                        t!("properties.pick_folder").to_string(),
                                                         true,
                                                         window,
                                                         cx,
@@ -579,11 +606,11 @@ impl LibraryView {
                                         ),
                                     ))
                                     .child(field(
-                                        "Executable",
+                                        t!("properties.executable").to_string(),
                                         Self::clickable_path(
                                             exe_input.read(cx).value(),
                                             "path-exe",
-                                            "Choose an executable…",
+                                            t!("properties.choose_exe").to_string(),
                                             cx,
                                             {
                                                 let target = exe_input.clone();
@@ -604,7 +631,7 @@ impl LibraryView {
                 )
                 .button_props(
                     DialogButtonProps::default()
-                        .ok_text("Save")
+                        .ok_text(t!("common.save"))
                         .show_cancel(true),
                 )
                 .on_ok(move |_, _, cx| {
@@ -625,13 +652,14 @@ impl LibraryView {
                         .start()
                         .map(|date| date.strftime("%Y-%m-%d").to_string())
                         .unwrap_or_default();
-                    game.release_date =
-                        if release.is_empty() && !release_was_parsable && !release_original.is_empty()
-                        {
-                            release_original.clone()
-                        } else {
-                            release
-                        };
+                    game.release_date = if release.is_empty()
+                        && !release_was_parsable
+                        && !release_original.is_empty()
+                    {
+                        release_original.clone()
+                    } else {
+                        release
+                    };
                     game.tags = tags_ok
                         .read(cx)
                         .value()
@@ -906,10 +934,12 @@ impl LibraryView {
         self.record_start.clear();
         self.record_end.clear();
         self.record_min.clear();
-        self.record_start_picker
-            .update(cx, |state, cx| state.set_date(Date::Single(None), window, cx));
-        self.record_end_picker
-            .update(cx, |state, cx| state.set_date(Date::Single(None), window, cx));
+        self.record_start_picker.update(cx, |state, cx| {
+            state.set_date(Date::Single(None), window, cx)
+        });
+        self.record_end_picker.update(cx, |state, cx| {
+            state.set_date(Date::Single(None), window, cx)
+        });
         self.record_min_input
             .update(cx, |state, cx| state.set_value("", window, cx));
 
@@ -1114,13 +1144,10 @@ impl LibraryView {
             let ids = ids.clone();
             let weak = weak.clone();
             alert
-                .title(format!(
-                    "Delete {count} game{}?",
-                    if count == 1 { "" } else { "s" }
-                ))
-                .description("This removes the selected games and their play history.")
+                .title(t!("batch_delete.title", count = count).to_string())
+                .description(t!("batch_delete.desc"))
                 .confirm()
-                .ok_text("Delete")
+                .ok_text(t!("common.delete"))
                 .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
                 .on_ok(move |_, _, cx| {
                     let pool = cx.global::<crate::db::Database>().0.clone();
@@ -1140,11 +1167,7 @@ impl LibraryView {
                     }
                     if let Some(view) = weak.upgrade() {
                         view.update(cx, |view, cx| {
-                            if view
-                                .selected
-                                .as_ref()
-                                .is_some_and(|id| ids.contains(id))
-                            {
+                            if view.selected.as_ref().is_some_and(|id| ids.contains(id)) {
                                 view.selected = None;
                             }
                             view.selection.clear();
@@ -1214,11 +1237,17 @@ impl LibraryView {
                         .map(|c| (c.id, c.name, c.sort))
                 })
                 .await;
-            let Some((id, name, sort)) = created else { return };
+            let Some((id, name, sort)) = created else {
+                return;
+            };
             let _ = this.update(cx, |this, cx| {
                 data::GameLibrary::add_collection(
                     cx,
-                    data::Collection { id: id.clone(), name, sort },
+                    data::Collection {
+                        id: id.clone(),
+                        name,
+                        sort,
+                    },
                 );
                 if let Some(game_id) = game {
                     this.add_game_to_collection(game_id, id, cx);
@@ -1470,7 +1499,7 @@ impl LibraryView {
             .trigger(
                 Button::new("batch-add")
                     .outline()
-                    .label("Add to collection")
+                    .label(t!("collection.add"))
                     .disabled(count == 0),
             )
             .content(move |_, _, _| {
@@ -1481,7 +1510,7 @@ impl LibraryView {
                         .pt_1()
                         .text_xs()
                         .opacity(0.6)
-                        .child("Collections"),
+                        .child(t!("collection.title")),
                 );
                 if collections.is_empty() {
                     menu.child(
@@ -1490,7 +1519,7 @@ impl LibraryView {
                             .py_1()
                             .text_sm()
                             .opacity(0.6)
-                            .child("No collections yet"),
+                            .child(t!("collection.empty")),
                     )
                 } else {
                     for (cid, name) in collections.iter().cloned() {
@@ -1535,12 +1564,12 @@ impl LibraryView {
                 div()
                     .text_sm()
                     .font_semibold()
-                    .child(format!("{count} selected")),
+                    .child(t!("selection.count", count = count).to_string()),
             )
             .child(
                 Button::new("batch-select-all")
                     .ghost()
-                    .label("Select all")
+                    .label(t!("selection.select_all"))
                     .on_click(move |_, _, cx| {
                         if let Some(view) = weak_all.upgrade() {
                             view.update(cx, |view, cx| view.select_all_visible(cx));
@@ -1550,7 +1579,7 @@ impl LibraryView {
             .child(
                 Button::new("batch-unselect-all")
                     .ghost()
-                    .label("Unselect all")
+                    .label(t!("selection.unselect_all"))
                     .disabled(count == 0)
                     .on_click(move |_, _, cx| {
                         if let Some(view) = weak_none.upgrade() {
@@ -1562,7 +1591,7 @@ impl LibraryView {
             .child(
                 Button::new("batch-refresh")
                     .ghost()
-                    .label("Refresh metadata")
+                    .label(t!("metadata.refresh"))
                     .disabled(count == 0)
                     .on_click(move |_, window, cx| {
                         if let Some(view) = weak_refresh.upgrade() {
@@ -1580,7 +1609,7 @@ impl LibraryView {
             .child(
                 Button::new("batch-delete")
                     .danger()
-                    .label("Delete")
+                    .label(t!("common.delete"))
                     .disabled(count == 0)
                     .on_click(move |_, window, cx| {
                         if let Some(view) = weak_delete.upgrade() {
@@ -1591,7 +1620,7 @@ impl LibraryView {
             .child(
                 Button::new("batch-cancel")
                     .ghost()
-                    .label("Cancel")
+                    .label(t!("common.cancel"))
                     .on_click(move |_, _, cx| {
                         if let Some(view) = weak_cancel.upgrade() {
                             view.update(cx, |view, cx| view.cancel_selection(cx));
@@ -1610,12 +1639,17 @@ impl LibraryView {
                 .py_16()
                 .gap_2()
                 .child(Icon::new(IconName::Gamepad2).size(px(48.0)).opacity(0.4))
-                .child(div().text_base().font_semibold().child("No games yet"))
+                .child(
+                    div()
+                        .text_base()
+                        .font_semibold()
+                        .child(t!("library.no_games")),
+                )
                 .child(
                     div()
                         .text_xs()
                         .opacity(0.6)
-                        .child("Add games from the + menu to build your library."),
+                        .child(t!("library.no_games_desc")),
                 )
                 .into_any_element()
         } else {
@@ -1681,7 +1715,7 @@ impl LibraryView {
         if !other.is_empty() {
             groups.push((
                 "col:__other__".to_string(),
-                "Uncategorized".to_string(),
+                t!("library.uncategorized").to_string(),
                 other,
             ));
         }
@@ -1746,30 +1780,35 @@ impl LibraryView {
         let this_start = this.clone();
         let gid = game_id.clone();
         let mut menu = menu.item(
-            PopupMenuItem::new(if running { "Stop game" } else { "Start game" }).on_click(
-                move |_, _, cx| {
-                    if let Some(view) = this_start.upgrade() {
-                        view.update(cx, |v, cx| {
-                            if running {
-                                v.stop_game(gid.clone(), cx);
-                            } else {
-                                v.start_game(gid.clone(), cx);
-                            }
-                        });
-                    }
-                },
-            ),
+            PopupMenuItem::new(if running {
+                t!("game.stop")
+            } else {
+                t!("game.start")
+            })
+            .on_click(move |_, _, cx| {
+                if let Some(view) = this_start.upgrade() {
+                    view.update(cx, |v, cx| {
+                        if running {
+                            v.stop_game(gid.clone(), cx);
+                        } else {
+                            v.start_game(gid.clone(), cx);
+                        }
+                    });
+                }
+            }),
         );
 
         // Reconnect into the running lobby (after a Moonlight reconnect).
         if running {
             let this_reconnect = this.clone();
             let gid_reconnect = game_id.clone();
-            menu = menu.item(PopupMenuItem::new("Reconnect").on_click(move |_, _, cx| {
-                if let Some(view) = this_reconnect.upgrade() {
-                    view.update(cx, |v, cx| v.reconnect_game(gid_reconnect.clone(), cx));
-                }
-            }));
+            menu = menu.item(
+                PopupMenuItem::new(t!("game.reconnect")).on_click(move |_, _, cx| {
+                    if let Some(view) = this_reconnect.upgrade() {
+                        view.update(cx, |v, cx| v.reconnect_game(gid_reconnect.clone(), cx));
+                    }
+                }),
+            );
         }
 
         // Add to collection (only collections the game is not already in).
@@ -1781,7 +1820,7 @@ impl LibraryView {
             .cloned()
             .collect();
         let add_has_items = !add_list.is_empty();
-        menu = menu.submenu("Add to collection", window, cx, move |menu, window, cx| {
+        menu = menu.submenu(t!("collection.add"), window, cx, move |menu, window, cx| {
             let mut menu = menu;
             for (cid, name) in add_list.iter().cloned() {
                 let this = this_add.clone();
@@ -1800,12 +1839,14 @@ impl LibraryView {
             // "New collection…" creates one and adds this game to it.
             let this_new = this_add.clone();
             let gid_new = gid_add.clone();
-            menu.item(PopupMenuItem::new("New collection…").on_click(move |_, window, cx| {
-                if let Some(view) = this_new.upgrade() {
-                    let gid = gid_new.clone();
-                    view.update(cx, |v, cx| v.prompt_new_collection(Some(gid), window, cx));
-                }
-            }))
+            menu.item(
+                PopupMenuItem::new(t!("collection.new_ellipsis")).on_click(move |_, window, cx| {
+                    if let Some(view) = this_new.upgrade() {
+                        let gid = gid_new.clone();
+                        view.update(cx, |v, cx| v.prompt_new_collection(Some(gid), window, cx));
+                    }
+                }),
+            )
         });
 
         // Remove from collection (only collections the game is in).
@@ -1817,7 +1858,7 @@ impl LibraryView {
                 .filter(|(id, _)| membership.contains(id))
                 .cloned()
                 .collect();
-            menu = menu.submenu("Remove from collection", window, cx, move |menu, _, _| {
+            menu = menu.submenu(t!("collection.remove"), window, cx, move |menu, _, _| {
                 let mut menu = menu;
                 for (cid, name) in rm_list.iter().cloned() {
                     let this = this_rm.clone();
@@ -1838,35 +1879,43 @@ impl LibraryView {
 
         // Refresh metadata.
         let gid_refresh = game_id.clone();
-        menu = menu.item(PopupMenuItem::new("Refresh metadata").on_click(move |_, window, cx| {
-            crate::app::refresh_game_metadata(gid_refresh.clone(), window, cx);
-        }));
+        menu = menu.item(PopupMenuItem::new(t!("metadata.refresh")).on_click(
+            move |_, window, cx| {
+                crate::app::refresh_game_metadata(gid_refresh.clone(), window, cx);
+            },
+        ));
 
         // Edit metadata, media and launch settings (incl. executable).
         let this_props = this.clone();
         let gid_props = game_id.clone();
-        menu = menu.item(PopupMenuItem::new("Properties…").on_click(move |_, window, cx| {
-            if let Some(view) = this_props.upgrade() {
-                let gid = gid_props.clone();
-                view.update(cx, |v, cx| v.prompt_properties(gid, window, cx));
-            }
-        }));
+        menu = menu.item(PopupMenuItem::new(t!("game.properties")).on_click(
+            move |_, window, cx| {
+                if let Some(view) = this_props.upgrade() {
+                    let gid = gid_props.clone();
+                    view.update(cx, |v, cx| v.prompt_properties(gid, window, cx));
+                }
+            },
+        ));
 
         // Enter batch selection with just this game selected.
         let this_select = this.clone();
         let gid_select = game_id.clone();
-        menu = menu.item(PopupMenuItem::new("Select").on_click(move |_, _, cx| {
-            if let Some(view) = this_select.upgrade() {
-                view.update(cx, |v, cx| v.select_only(&gid_select, cx));
-            }
-        }));
+        menu = menu.item(
+            PopupMenuItem::new(t!("selection.select")).on_click(move |_, _, cx| {
+                if let Some(view) = this_select.upgrade() {
+                    view.update(cx, |v, cx| v.select_only(&gid_select, cx));
+                }
+            }),
+        );
 
         // Delete.
         let title = game.title.clone();
         let gid_del = game_id.clone();
-        menu.item(PopupMenuItem::new("Delete").on_click(move |_, window, cx| {
-            crate::app::confirm_delete_game(gid_del.clone(), title.clone(), window, cx);
-        }))
+        menu.item(
+            PopupMenuItem::new(t!("common.delete")).on_click(move |_, window, cx| {
+                crate::app::confirm_delete_game(gid_del.clone(), title.clone(), window, cx);
+            }),
+        )
     }
 
     /// Open a small dialog to name a new collection; optionally add `add_game`
@@ -1877,18 +1926,19 @@ impl LibraryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Collection name"));
+        let input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("collection.name_placeholder")));
         let weak = cx.entity().downgrade();
         let add_game_for_ok = add_game.clone();
         let input_for_build = input.clone();
         window.open_dialog(cx, move |dialog, _, _| {
             dialog
-                .title("New collection")
+                .title(t!("collection.new"))
                 .width(px(360.0))
                 .child(Input::new(&input_for_build))
                 .button_props(
                     DialogButtonProps::default()
-                        .ok_text("Create")
+                        .ok_text(t!("common.create"))
                         .show_cancel(true),
                 )
                 .on_ok({
@@ -1919,19 +1969,18 @@ impl LibraryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let input =
-            cx.new(|cx| InputState::new(window, cx).default_value(current.clone()));
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(current.clone()));
         let weak = cx.entity().downgrade();
         let input_for_build = input.clone();
         let id_for_ok = id.clone();
         window.open_dialog(cx, move |dialog, _, _| {
             dialog
-                .title("Rename collection")
+                .title(t!("collection.rename"))
                 .width(px(360.0))
                 .child(Input::new(&input_for_build))
                 .button_props(
                     DialogButtonProps::default()
-                        .ok_text("Rename")
+                        .ok_text(t!("common.rename"))
                         .show_cancel(true),
                 )
                 .on_ok({
@@ -1999,7 +2048,7 @@ impl LibraryView {
                             .text_xs()
                             .font_semibold()
                             .text_color(cx.theme().muted_foreground)
-                            .child("Collections"),
+                            .child(t!("collection.title")),
                     )
                     .child(
                         div()
@@ -2011,7 +2060,7 @@ impl LibraryView {
                             .cursor_pointer()
                             .text_color(cx.theme().muted_foreground)
                             .hover(|s| s.text_color(cx.theme().primary))
-                            .child("+ New")
+                            .child(t!("collection.new_button"))
                             .on_click(move |_, window, cx| {
                                 if let Some(view) = this_weak.upgrade() {
                                     view.update(cx, |v, cx| {
@@ -2054,9 +2103,9 @@ impl LibraryView {
                         .child(Icon::new(chevron).size(px(12.0)))
                         .child(div().flex_1().min_w_0().truncate().child(label.clone()))
                         .child(div().opacity(0.6).child(format!("{count}")))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.toggle_group(key.clone(), cx)
-                        }));
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.toggle_group(key.clone(), cx)),
+                        );
 
                     // User-defined collections: rename/delete menu + drop target.
                     if let Some(cid) = collection_id {
@@ -2081,48 +2130,46 @@ impl LibraryView {
                                 let label_r = label_for_rename.clone();
                                 let this_d = this_weak.clone();
                                 let cid_d = cid_menu.clone();
-                                menu.item(
-                                    PopupMenuItem::new("Rename collection").on_click(
+                                menu.item(PopupMenuItem::new(t!("collection.rename")).on_click(
+                                    move |_, window, cx| {
+                                        if let Some(view) = this_r.upgrade() {
+                                            view.update(cx, |v, cx| {
+                                                v.prompt_rename_collection(
+                                                    cid_r.clone(),
+                                                    label_r.clone(),
+                                                    window,
+                                                    cx,
+                                                );
+                                            });
+                                        }
+                                    },
+                                ))
+                                .separator()
+                                .item(
+                                    PopupMenuItem::new(t!("collection.delete")).on_click(
                                         move |_, window, cx| {
-                                            if let Some(view) = this_r.upgrade() {
-                                                view.update(cx, |v, cx| {
-                                                    v.prompt_rename_collection(
-                                                        cid_r.clone(),
-                                                        label_r.clone(),
-                                                        window,
-                                                        cx,
-                                                    );
-                                                });
-                                            }
+                                            let this = this_d.clone();
+                                            let cid = cid_d.clone();
+                                            window.open_alert_dialog(cx, move |alert, _, _| {
+                                                let this = this.clone();
+                                                let cid = cid.clone();
+                                                alert
+                                                    .title(t!("collection.delete_title"))
+                                                    .description(t!("collection.delete_desc"))
+                                                    .confirm()
+                                                    .ok_text(t!("common.delete"))
+                                                    .on_ok(move |_, _, cx| {
+                                                        if let Some(view) = this.upgrade() {
+                                                            view.update(cx, |v, cx| {
+                                                                v.delete_collection(cid.clone(), cx)
+                                                            });
+                                                        }
+                                                        true
+                                                    })
+                                            });
                                         },
                                     ),
                                 )
-                                .separator()
-                                .item(PopupMenuItem::new("Delete collection").on_click(
-                                    move |_, window, cx| {
-                                        let this = this_d.clone();
-                                        let cid = cid_d.clone();
-                                        window.open_alert_dialog(cx, move |alert, _, _| {
-                                            let this = this.clone();
-                                            let cid = cid.clone();
-                                            alert
-                                                .title("Delete this collection?")
-                                                .description(
-                                                    "Games stay in your library; only the collection is removed.",
-                                                )
-                                                .confirm()
-                                                .ok_text("Delete")
-                                                .on_ok(move |_, _, cx| {
-                                                    if let Some(view) = this.upgrade() {
-                                                        view.update(cx, |v, cx| {
-                                                            v.delete_collection(cid.clone(), cx)
-                                                        });
-                                                    }
-                                                    true
-                                                })
-                                        });
-                                    },
-                                ))
                             })
                             .into_any_element();
                         list = list.child(el);
@@ -2264,7 +2311,9 @@ impl LibraryView {
                     .cursor_pointer()
                     .hover(|s| s.bg(cx.theme().primary))
                     .child(Icon::new(IconName::LocateFixed).size(px(16.0)))
-                    .tooltip(|window, cx| Tooltip::new("Scroll to selected game").build(window, cx))
+                    .tooltip(|window, cx| {
+                        Tooltip::new(t!("library.scroll_to_selected").to_string()).build(window, cx)
+                    })
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(ix) = this.selected_row_index(cx) {
                             this.list_scroll.scroll_to_item(ix);
@@ -2277,7 +2326,8 @@ impl LibraryView {
     }
 
     /// A vnite-style record card: leading icon + (label / value) column.
-    fn stat(&self, icon: IconName, label: &'static str, value: String, cx: &App) -> Div {
+    fn stat(&self, icon: IconName, label: impl Into<SharedString>, value: String, cx: &App) -> Div {
+        let label: SharedString = label.into();
         h_flex()
             .items_center()
             .gap_3()
@@ -2368,7 +2418,7 @@ impl LibraryView {
         let start_button = Button::new("start-game")
             .primary()
             .icon(IconName::Play)
-            .label("Start game")
+            .label(t!("game.start"))
             .w(px(170.0))
             .h(px(40.0))
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -2378,7 +2428,7 @@ impl LibraryView {
         let reconnect_button = Button::new("reconnect-game")
             .primary()
             .icon(IconName::Repeat)
-            .label("Reconnect")
+            .label(t!("game.reconnect"))
             .w(px(150.0))
             .h(px(40.0))
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -2388,7 +2438,7 @@ impl LibraryView {
         let stop_button = Button::new("stop-game")
             .danger()
             .icon(IconName::Square)
-            .label("Stop game")
+            .label(t!("game.stop"))
             .w(px(140.0))
             .h(px(40.0))
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -2397,9 +2447,7 @@ impl LibraryView {
 
         let actions = h_flex()
             .gap_2()
-            .when(is_running, |s| {
-                s.child(reconnect_button).child(stop_button)
-            })
+            .when(is_running, |s| s.child(reconnect_button).child(stop_button))
             .when(!is_running, |s| s.child(start_button));
 
         let header = v_flex()
@@ -2437,7 +2485,7 @@ impl LibraryView {
                                     Button::new("manage-game")
                                         .ghost()
                                         .icon(IconName::Ellipsis)
-                                        .tooltip("Manage game")
+                                        .tooltip(t!("game.manage"))
                                         .dropdown_menu(move |menu, window, cx| {
                                             let collections: Vec<(String, String)> = cx
                                                 .global::<data::GameLibrary>()
@@ -2481,45 +2529,43 @@ impl LibraryView {
                     .items_center()
                     .gap_8()
                     .pt_2()
-                    .child(
-                        self.stat(
-                            IconName::Calendar,
-                            "Last played",
-                            game.last_played.to_string(),
-                            cx,
-                        ),
-                    )
-                .child(self.stat(
-                    IconName::Clock,
-                    "Playtime",
-                    format!("{:.1} h", game.playtime_hours),
-                    cx,
-                ))
-                .child(self.stat(
-                    IconName::Star,
-                    "Score",
-                    if game.score > 0 {
-                        format!("{} / 10", game.score)
-                    } else {
-                        "—".to_string()
-                    },
-                    cx,
-                ))
-                .child(self.stat(
-                    Self::status_icon(game.status).0,
-                    "Status",
-                    game.status.to_string(),
-                    cx,
-                )),
+                    .child(self.stat(
+                        IconName::Calendar,
+                        t!("stat.last_played"),
+                        game.last_played.to_string(),
+                        cx,
+                    ))
+                    .child(self.stat(
+                        IconName::Clock,
+                        t!("stat.playtime"),
+                        t!("unit.hours", value = format!("{:.1}", game.playtime_hours)).to_string(),
+                        cx,
+                    ))
+                    .child(self.stat(
+                        IconName::Star,
+                        t!("stat.score"),
+                        if game.score > 0 {
+                            t!("unit.score", score = game.score).to_string()
+                        } else {
+                            "—".to_string()
+                        },
+                        cx,
+                    ))
+                    .child(self.stat(
+                        Self::status_icon(game.status).0,
+                        t!("stat.status"),
+                        game.status.label(),
+                        cx,
+                    )),
             );
 
         // Four equal-width tabs spanning the content area (vnite detail tabs).
         let tabs = TabBar::new("detail-tabs")
             .underline()
             .selected_index(self.detail_tab)
-            .child(Tab::new().flex_1().label("Overview"))
-            .child(Tab::new().flex_1().label("Record"))
-            .child(Tab::new().flex_1().label("Save"))
+            .child(Tab::new().flex_1().label(t!("tab.overview")))
+            .child(Tab::new().flex_1().label(t!("tab.record")))
+            .child(Tab::new().flex_1().label(t!("common.save")))
             .on_click(cx.listener(|this, ix: &usize, _, cx| {
                 this.detail_tab = *ix;
                 if *ix == 1
@@ -2535,8 +2581,8 @@ impl LibraryView {
             1 => self.render_record_tab(game, cx),
             _ => empty_state(
                 IconName::Save,
-                "No saves yet",
-                "Save files will appear here once backed up.",
+                t!("save.empty_title"),
+                t!("save.empty_desc"),
             ),
         };
 
@@ -2588,7 +2634,7 @@ impl LibraryView {
             div()
                 .text_sm()
                 .text_color(cx.theme().muted_foreground)
-                .child("No description available.")
+                .child(t!("detail.no_description"))
                 .into_any_element()
         } else {
             div()
@@ -2602,7 +2648,7 @@ impl LibraryView {
             div()
                 .text_sm()
                 .text_color(cx.theme().muted_foreground)
-                .child("No tags.")
+                .child(t!("detail.no_tags"))
                 .into_any_element()
         } else {
             let mut row = h_flex().flex_wrap().gap_2();
@@ -2634,24 +2680,24 @@ impl LibraryView {
             row.into_any_element()
         };
 
-        let related: AnyElement = if game.source.eq_ignore_ascii_case("DLsite") && !game.id.is_empty()
-        {
-            v_flex()
-                .gap_1()
-                .child(site_row(format!("DLsite — {}", game.id)))
-                .into_any_element()
-        } else if !game.source.trim().is_empty() && !game.source.eq_ignore_ascii_case("Local") {
-            v_flex()
-                .gap_1()
-                .child(site_row(game.source.clone()))
-                .into_any_element()
-        } else {
-            div()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child("No related sites.")
-                .into_any_element()
-        };
+        let related: AnyElement =
+            if game.source.eq_ignore_ascii_case("DLsite") && !game.id.is_empty() {
+                v_flex()
+                    .gap_1()
+                    .child(site_row(format!("DLsite — {}", game.id)))
+                    .into_any_element()
+            } else if !game.source.trim().is_empty() && !game.source.eq_ignore_ascii_case("Local") {
+                v_flex()
+                    .gap_1()
+                    .child(site_row(game.source.clone()))
+                    .into_any_element()
+            } else {
+                div()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(t!("detail.no_related"))
+                    .into_any_element()
+            };
 
         // Information card (vnite Overview §Information): a label/value grid.
         // vnite uses `grid-cols-[auto_1fr]` so every value is always visible;
@@ -2660,26 +2706,38 @@ impl LibraryView {
         let info = v_flex()
             .gap_2()
             .child(Self::info_row(
-                "Original name",
+                t!("detail.original_name"),
                 game.original_name.clone(),
                 cx,
             ))
-            .child(Self::info_row("Developer", game.developer.clone(), cx))
-            .child(Self::info_row("Release date", game.release_date.clone(), cx))
-            .child(Self::info_row("Source", game.source.clone(), cx))
             .child(Self::info_row(
-                "Executable",
+                t!("properties.developer").to_string(),
+                game.developer.clone(),
+                cx,
+            ))
+            .child(Self::info_row(
+                t!("properties.release_date").to_string(),
+                game.release_date.clone(),
+                cx,
+            ))
+            .child(Self::info_row(
+                t!("properties.source"),
+                game.source.clone(),
+                cx,
+            ))
+            .child(Self::info_row(
+                t!("properties.executable").to_string(),
                 if game.exe_path.trim().is_empty() {
-                    "Auto-detect".to_string()
+                    t!("properties.auto_detect").to_string()
                 } else {
                     game.exe_path.clone()
                 },
                 cx,
             ))
-            .child(Self::info_row("Status", game.status.to_string(), cx))
+            .child(Self::info_row(t!("stat.status"), game.status.label(), cx))
             .child(Self::info_row(
-                "Playtime",
-                format!("{:.1} h", game.playtime_hours),
+                t!("stat.playtime"),
+                t!("unit.hours", value = format!("{:.1}", game.playtime_hours)).to_string(),
                 cx,
             ));
 
@@ -2697,8 +2755,12 @@ impl LibraryView {
                     .flex_basis(relative(0.0))
                     .min_w_0()
                     .gap_5()
-                    .child(GroupBox::new().title("Description").child(description))
-                    .child(GroupBox::new().title("Tags").child(tags)),
+                    .child(
+                        GroupBox::new()
+                            .title(t!("properties.description"))
+                            .child(description),
+                    )
+                    .child(GroupBox::new().title(t!("properties.tags")).child(tags)),
             )
             .child(
                 v_flex()
@@ -2706,13 +2768,14 @@ impl LibraryView {
                     .flex_basis(relative(0.0))
                     .min_w_0()
                     .gap_5()
-                    .child(GroupBox::new().title("Information").child(info))
-                    .child(GroupBox::new().title("Related sites").child(related)),
+                    .child(GroupBox::new().title(t!("common.information")).child(info))
+                    .child(GroupBox::new().title(t!("detail.related")).child(related)),
             )
     }
 
     /// One label/value row for the Information card (vnite `grid-cols-[auto_1fr]`).
-    fn info_row(label: &'static str, value: String, cx: &App) -> Div {
+    fn info_row(label: impl Into<SharedString>, value: String, cx: &App) -> Div {
+        let label: SharedString = label.into();
         let shown = if value.trim().is_empty() {
             "—".to_string()
         } else {
@@ -2737,8 +2800,8 @@ impl LibraryView {
         let Some(sessions) = self.history.get(&game.id) else {
             return empty_state(
                 IconName::Clock,
-                "Loading play history…",
-                "Reading recorded sessions.",
+                t!("record.loading"),
+                t!("record.loading_desc"),
             );
         };
 
@@ -2758,8 +2821,8 @@ impl LibraryView {
         if per_day.is_empty() {
             return empty_state(
                 IconName::Clock,
-                "No play data yet",
-                "Playtime is recorded while a game runs through Wolf.",
+                t!("record.no_data"),
+                t!("record.no_data_desc"),
             );
         }
 
@@ -2775,38 +2838,49 @@ impl LibraryView {
         let first = days.first().map(|(date, _)| *date).unwrap_or(best_date);
         let last = days.last().map(|(date, _)| *date).unwrap_or(best_date);
 
-        let record_card = GroupBox::new().title("Record").child(
+        let record_card = GroupBox::new().title(t!("tab.record")).child(
             v_flex()
                 .w_full()
                 .gap_1p5()
-                .child(div().text_sm().child(format!(
-                    "Played for {} across {} day{}, averaging {} per day.",
-                    format_duration(total),
-                    play_days,
-                    if play_days == 1 { "" } else { "s" },
-                    format_duration(average),
-                )))
-                .child(div().text_sm().child(format!(
-                    "Most immersed on {}, with {}.",
-                    best_date.format("%Y-%m-%d"),
-                    format_duration(best_secs),
-                )))
+                .child(
+                    div().text_sm().child(
+                        t!(
+                            "record.summary",
+                            total = format_duration(total),
+                            days = play_days,
+                            average = format_duration(average)
+                        )
+                        .to_string(),
+                    ),
+                )
+                .child(
+                    div().text_sm().child(
+                        t!(
+                            "record.most_immersed",
+                            date = best_date.format("%Y-%m-%d").to_string(),
+                            duration = format_duration(best_secs)
+                        )
+                        .to_string(),
+                    ),
+                )
                 .child(
                     div()
                         .text_sm()
                         .text_color(cx.theme().muted_foreground)
-                        .child(format!(
-                            "First played {}, last played {}.",
-                            first.format("%Y-%m-%d"),
-                            last.format("%Y-%m-%d"),
-                        )),
+                        .child(
+                            t!(
+                                "record.first_last",
+                                first = first.format("%Y-%m-%d").to_string(),
+                                last = last.format("%Y-%m-%d").to_string()
+                            )
+                            .to_string(),
+                        ),
                 ),
         );
 
         // vnite's ChartCard: date range + optional minimum minutes (day view).
-        let parse_date = |text: &str| {
-            chrono::NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").ok()
-        };
+        let parse_date =
+            |text: &str| chrono::NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").ok();
         let start_text = self.record_start.trim();
         let end_text = self.record_end.trim();
         let start_filter = parse_date(start_text);
@@ -2816,17 +2890,20 @@ impl LibraryView {
 
         let mut help: Option<String> = None;
         if !start_text.is_empty() && start_filter.is_none() {
-            help = Some("Start date must be YYYY-MM-DD.".to_string());
+            help = Some(t!("record.invalid_start").to_string());
         } else if !end_text.is_empty() && end_filter.is_none() {
-            help = Some("End date must be YYYY-MM-DD.".to_string());
+            help = Some(t!("record.invalid_end").to_string());
         } else if start > end {
-            help = Some("Start date must not be after the end date.".to_string());
+            help = Some(t!("record.start_after_end").to_string());
         } else if start < first || end > last {
-            help = Some(format!(
-                "Available range: {} – {}.",
-                first.format("%Y-%m-%d"),
-                last.format("%Y-%m-%d"),
-            ));
+            help = Some(
+                t!(
+                    "record.available_range",
+                    first = first.format("%Y-%m-%d").to_string(),
+                    last = last.format("%Y-%m-%d").to_string()
+                )
+                .to_string(),
+            );
         }
 
         let in_range: Vec<(chrono::NaiveDate, i64)> = days
@@ -2837,12 +2914,7 @@ impl LibraryView {
         let range_days = in_range.len();
         let range_months = in_range
             .iter()
-            .map(|(date, _)| {
-                (
-                    chrono::Datelike::year(date),
-                    chrono::Datelike::month(date),
-                )
-            })
+            .map(|(date, _)| (chrono::Datelike::year(date), chrono::Datelike::month(date)))
             .collect::<HashSet<_>>()
             .len();
         let by_month = range_days > 60 || (range_days > 30 && range_months > 3);
@@ -2861,10 +2933,7 @@ impl LibraryView {
                 std::collections::BTreeMap::new();
             for (date, secs) in &in_range {
                 *months
-                    .entry((
-                        chrono::Datelike::year(date),
-                        chrono::Datelike::month(date),
-                    ))
+                    .entry((chrono::Datelike::year(date), chrono::Datelike::month(date)))
                     .or_insert(0) += secs;
             }
             for ((year, month), secs) in months {
@@ -2881,10 +2950,7 @@ impl LibraryView {
                 if (*secs as f64 / 60.0) <= min_minutes {
                     continue;
                 }
-                let month = (
-                    chrono::Datelike::year(date),
-                    chrono::Datelike::month(date),
-                );
+                let month = (chrono::Datelike::year(date), chrono::Datelike::month(date));
                 if let Some(prev) = last_month
                     && prev != month
                 {
@@ -2904,7 +2970,7 @@ impl LibraryView {
             .gap_2()
             .child(
                 DatePicker::new(&self.record_start_picker)
-                    .placeholder("From")
+                    .placeholder(t!("record.from"))
                     .cleanable(true)
                     .w(px(150.0)),
             )
@@ -2916,7 +2982,7 @@ impl LibraryView {
             )
             .child(
                 DatePicker::new(&self.record_end_picker)
-                    .placeholder("To")
+                    .placeholder(t!("record.to"))
                     .cleanable(true)
                     .w(px(150.0)),
             );
@@ -2928,15 +2994,15 @@ impl LibraryView {
                     div()
                         .text_sm()
                         .text_color(cx.theme().muted_foreground)
-                        .child("min/day"),
+                        .child(t!("record.min_per_day")),
                 );
         }
 
         let message = help.or_else(|| {
             if in_range.is_empty() {
-                Some("No play data in this range.".to_string())
+                Some(t!("record.no_range_data").to_string())
             } else if points.is_empty() {
-                Some("No days reach the minimum playtime.".to_string())
+                Some(t!("record.no_days_min").to_string())
             } else {
                 None
             }
@@ -2992,7 +3058,7 @@ impl LibraryView {
                 .into_any_element()
         };
 
-        let chart_card = GroupBox::new().title("Playtime chart").child(
+        let chart_card = GroupBox::new().title(t!("record.chart_title")).child(
             v_flex()
                 .w_full()
                 .gap_3()
@@ -3001,14 +3067,21 @@ impl LibraryView {
                     div()
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
-                        .child(format!(
-                            "{} – {} · by {} · available {} – {}",
-                            start.format("%Y-%m-%d"),
-                            end.format("%Y-%m-%d"),
-                            if by_month { "month" } else { "day" },
-                            first.format("%Y-%m-%d"),
-                            last.format("%Y-%m-%d"),
-                        )),
+                        .child(
+                            t!(
+                                "record.chart_footer",
+                                start = start.format("%Y-%m-%d").to_string(),
+                                end = end.format("%Y-%m-%d").to_string(),
+                                unit = if by_month {
+                                    t!("record.month").to_string()
+                                } else {
+                                    t!("record.day").to_string()
+                                },
+                                first = first.format("%Y-%m-%d").to_string(),
+                                last = last.format("%Y-%m-%d").to_string()
+                            )
+                            .to_string(),
+                        ),
                 )
                 .child(chart_body),
         );
@@ -3045,11 +3118,11 @@ fn format_duration(secs: i64) -> String {
     let hours = secs / 3600;
     let minutes = (secs % 3600) / 60;
     if hours > 0 {
-        format!("{hours}h {minutes}m")
+        t!("unit.duration_hm", hours = hours, minutes = minutes).to_string()
     } else if minutes > 0 {
-        format!("{minutes}m")
+        t!("unit.minutes", value = minutes).to_string()
     } else {
-        format!("{secs}s")
+        t!("unit.seconds", value = secs).to_string()
     }
 }
 
@@ -3160,7 +3233,13 @@ fn site_row(name: impl Into<SharedString>) -> Stateful<Div> {
         .child(name)
 }
 
-pub fn empty_state(icon: IconName, title: &'static str, description: &'static str) -> Div {
+pub fn empty_state(
+    icon: IconName,
+    title: impl Into<SharedString>,
+    description: impl Into<SharedString>,
+) -> Div {
+    let title: SharedString = title.into();
+    let description: SharedString = description.into();
     v_flex()
         .items_center()
         .justify_center()

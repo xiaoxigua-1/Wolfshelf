@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use chrono::{Datelike, Local};
 use crate::data;
+use chrono::{Datelike, Local};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme, Icon, Sizable as _, StyledExt,
@@ -15,6 +15,7 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::*;
+use rust_i18n::t;
 
 pub struct RecordView {
     pub tab: usize,
@@ -75,10 +76,11 @@ impl RecordView {
 pub fn stat_card(
     id: impl Into<ElementId>,
     icon: IconName,
-    label: &'static str,
+    label: impl Into<SharedString>,
     value: String,
     cx: &App,
 ) -> Stateful<Div> {
+    let label: SharedString = label.into();
     v_flex()
         .id(id)
         .flex_1()
@@ -117,8 +119,7 @@ fn yearly_buckets(sessions: &[crate::db::PlaySession]) -> Vec<(String, f64)> {
     let mut map: HashMap<(i32, u32), f64> = HashMap::new();
     for session in sessions {
         if let Some(dt) = session_time(session) {
-            *map.entry((dt.year(), dt.month())).or_default() +=
-                session.duration_secs as f64 / 60.0;
+            *map.entry((dt.year(), dt.month())).or_default() += session.duration_secs as f64 / 60.0;
         }
     }
     (0..12)
@@ -128,10 +129,7 @@ fn yearly_buckets(sessions: &[crate::db::PlaySession]) -> Vec<(String, f64)> {
             let label = chrono::NaiveDate::from_ymd_opt(year, month, 1)
                 .map(|date| date.format("%b").to_string())
                 .unwrap_or_else(|| format!("{month:02}"));
-            (
-                label,
-                map.get(&(year, month)).copied().unwrap_or(0.0),
-            )
+            (label, map.get(&(year, month)).copied().unwrap_or(0.0))
         })
         .collect()
 }
@@ -150,12 +148,7 @@ fn monthly_buckets(sessions: &[crate::db::PlaySession]) -> Vec<(String, f64)> {
     }
     (1..=31)
         .filter(|day| chrono::NaiveDate::from_ymd_opt(now.year(), now.month(), *day).is_some())
-        .map(|day| {
-            (
-                format!("{day:02}"),
-                map.get(&day).copied().unwrap_or(0.0),
-            )
-        })
+        .map(|day| (format!("{day:02}"), map.get(&day).copied().unwrap_or(0.0)))
         .collect()
 }
 
@@ -182,9 +175,9 @@ fn weekly_buckets(sessions: &[crate::db::PlaySession]) -> Vec<(String, f64)> {
 
 fn format_minutes(minutes: f64) -> String {
     if minutes >= 60.0 {
-        format!("{:.1}h", minutes / 60.0)
+        t!("unit.hours", value = format!("{:.1}", minutes / 60.0)).to_string()
     } else {
-        format!("{minutes:.0}m")
+        t!("unit.minutes", value = format!("{:.0}", minutes)).to_string()
     }
 }
 
@@ -280,19 +273,24 @@ fn time_report(
                 .map(|d| d.format("%b %Y").to_string())
                 .unwrap_or_default();
             (
-                "Playtime by month",
+                t!("record.by_month_title"),
                 format!("{start} – {}", now.format("%b %Y")),
                 34.0,
                 12,
             )
         }
         2 => (
-            "Playtime by day",
+            t!("record.by_day_title"),
             now.format("%B %Y").to_string(),
             12.0,
             7,
         ),
-        _ => ("Playtime by day", "last 7 days".to_string(), 34.0, 7),
+        _ => (
+            t!("record.by_day_title"),
+            t!("record.last_7_days").to_string(),
+            34.0,
+            7,
+        ),
     };
     let total: f64 = buckets.iter().map(|(_, minutes)| *minutes).sum();
     let active = buckets.iter().filter(|(_, minutes)| *minutes > 0.0).count();
@@ -339,21 +337,21 @@ fn time_report(
                 .child(stat_card(
                     format!("rep-total-{tab}"),
                     IconName::Clock,
-                    "Total playtime",
+                    t!("record.total_playtime"),
                     format_minutes(total),
                     cx,
                 ))
                 .child(stat_card(
                     format!("rep-periods-{tab}"),
                     IconName::Calendar,
-                    "Periods played",
+                    t!("record.periods_played"),
                     format!("{active}"),
                     cx,
                 ))
                 .child(stat_card(
                     format!("rep-best-{tab}"),
                     IconName::Star,
-                    "Best period",
+                    t!("record.best_period"),
                     best_value,
                     cx,
                 )),
@@ -393,11 +391,11 @@ impl Render for RecordView {
         let tabs = TabBar::new("record-tabs")
             .underline()
             .selected_index(self.tab)
-            .child(Tab::new().label("Overview"))
-            .child(Tab::new().label("Yearly"))
-            .child(Tab::new().label("Monthly"))
-            .child(Tab::new().label("Weekly"))
-            .child(Tab::new().label("Scores"))
+            .child(Tab::new().label(t!("tab.overview")))
+            .child(Tab::new().label(t!("record.tab.yearly")))
+            .child(Tab::new().label(t!("record.tab.monthly")))
+            .child(Tab::new().label(t!("record.tab.weekly")))
+            .child(Tab::new().label(t!("record.tab.scores")))
             .on_click(cx.listener(|this, ix: &usize, _, cx| {
                 this.tab = *ix;
                 cx.notify();
@@ -413,8 +411,8 @@ impl Render for RecordView {
                 let most_played: AnyElement = if played.is_empty() {
                     crate::library::empty_state(
                         IconName::Clock,
-                        "No play history yet",
-                        "Playtime appears here once you record gaming sessions.",
+                        t!("record.empty_title"),
+                        t!("record.empty_desc"),
                     )
                     .into_any_element()
                 } else {
@@ -467,12 +465,12 @@ impl Render for RecordView {
                                         .w(px(70.0))
                                         .text_right()
                                         .text_sm()
-                                        .child(format!("{:.1} h", g.playtime_hours)),
+                                        .child(t!("unit.hours", value = format!("{:.1}", g.playtime_hours)).to_string()),
                                 ),
                         );
                     }
                     GroupBox::new()
-                        .title("Most played")
+                        .title(t!("record.most_played"))
                         .child(top)
                         .into_any_element()
                 };
@@ -484,21 +482,21 @@ impl Render for RecordView {
                             .child(stat_card(
                                 "st-hours",
                                 IconName::Clock,
-                                "Total playtime",
-                                format!("{:.0} h", total_hours),
+                                t!("record.total_playtime"),
+                                t!("unit.hours", value = format!("{:.0}", total_hours)).to_string(),
                                 cx,
                             ))
                             .child(stat_card(
                                 "st-games",
                                 IconName::Gamepad2,
-                                "Games tracked",
+                                t!("record.games_tracked"),
                                 format!("{}", games.len()),
                                 cx,
                             ))
                             .child(stat_card(
                                 "st-score",
                                 IconName::Star,
-                                "Average score",
+                                t!("record.average_score"),
                                 format!("{:.1}", avg),
                                 cx,
                             )),
@@ -511,8 +509,8 @@ impl Render for RecordView {
                 if !self.loaded {
                     crate::library::empty_state(
                         IconName::ChartColumn,
-                        "Loading play history…",
-                        "Reading recorded sessions.",
+                        t!("record.loading"),
+                        t!("record.loading_desc"),
                     )
                     .into_any_element()
                 } else {
@@ -532,8 +530,8 @@ impl Render for RecordView {
             }
             _ => crate::library::empty_state(
                 IconName::Star,
-                "No score history yet",
-                "Scores will appear here once games are rated.",
+                t!("record.scores_empty"),
+                t!("record.scores_empty_desc"),
             )
             .into_any_element(),
         };
@@ -549,7 +547,7 @@ impl Render for RecordView {
                     .pt_8()
                     .pb_6()
                     .gap_5()
-                    .child(div().text_2xl().font_bold().child("Records"))
+                    .child(div().text_2xl().font_bold().child(t!("nav.records")))
                     .child(tabs)
                     .child(content),
             )

@@ -14,6 +14,7 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{prelude::FluentBuilder as _, *};
+use rust_i18n::t;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Step {
@@ -124,7 +125,7 @@ pub struct AddGameView {
 impl AddGameView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let keyword =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Game name or RJ/RE/VJ id…"));
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("add.search_placeholder")));
         let mut subscriptions = Vec::new();
         subscriptions.push(cx.subscribe(&keyword, |this, _, event, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
@@ -152,7 +153,7 @@ impl AddGameView {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Select game folder".into()),
+            prompt: Some(t!("add.pick_folder").into()),
         });
         let handle = window.window_handle();
         cx.spawn(async move |this, cx| {
@@ -180,12 +181,14 @@ impl AddGameView {
 
     /// Open a file picker to override the executable for the chosen folder.
     fn pick_exe(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(folder) = self.folder.clone() else { return };
+        let Some(folder) = self.folder.clone() else {
+            return;
+        };
         let receiver = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Select game executable".into()),
+            prompt: Some(t!("add.pick_exe").into()),
         });
         let handle = window.window_handle();
         cx.spawn(async move |this, cx| {
@@ -260,15 +263,13 @@ impl AddGameView {
                         if let Ok(url) =
                             crate::scraper::fetch_cover(&source, &game_id, token.clone(), locale)
                                 .await
-                            && let Some(path) =
-                                crate::images::download_cover(&url, &game_id).await
+                            && let Some(path) = crate::images::download_cover(&url, &game_id).await
                         {
                             cover = path;
                         }
                         if let Ok(url) =
                             crate::scraper::fetch_banner(&source, &game_id, token, locale).await
-                            && let Some(path) =
-                                crate::images::download_banner(&url, &game_id).await
+                            && let Some(path) = crate::images::download_banner(&url, &game_id).await
                         {
                             banner = path;
                         }
@@ -292,9 +293,12 @@ impl AddGameView {
                 })
                 .detach();
                 if GameLibrary::add(cx, game) {
-                    window.push_notification(format!("Added “{name}” to the library."), cx);
+                    window.push_notification(t!("notification.added", name = name).to_string(), cx);
                 } else {
-                    window.push_notification(format!("“{name}” is already in the library."), cx);
+                    window.push_notification(
+                        t!("notification.already_added", name = name).to_string(),
+                        cx,
+                    );
                 }
                 window.close_dialog(cx);
             });
@@ -304,9 +308,9 @@ impl AddGameView {
 
     fn step_header(&self, cx: &App) -> Div {
         let steps = [
-            (Step::Search, "1 Search"),
-            (Step::Review, "2 Review"),
-            (Step::Backgrounds, "3 Background"),
+            (Step::Search, t!("add.step_search")),
+            (Step::Review, t!("add.step_review")),
+            (Step::Backgrounds, t!("add.step_background")),
         ];
         let mut row = h_flex().gap_2().items_center();
         for (ix, (step, label)) in steps.into_iter().enumerate() {
@@ -342,7 +346,7 @@ impl AddGameView {
                     .text_center()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
-                    .child("No results. Try a name like “quest” or an id like RJ01114453."),
+                    .child(t!("add.no_results")),
             );
         }
         for result in self.results.clone() {
@@ -409,7 +413,7 @@ impl AddGameView {
                         Button::new("do-search")
                             .primary()
                             .icon(IconName::Search)
-                            .label("Search")
+                            .label(t!("common.search"))
                             .on_click(cx.listener(|this, _, _, cx| this.run_search(cx))),
                     ),
             )
@@ -417,7 +421,7 @@ impl AddGameView {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child("Source: DLsite (mock) — RJ/RE/VJ ids in the query resolve directly."),
+                    .child(t!("add.mock_note")),
             )
             .child(list)
     }
@@ -445,14 +449,14 @@ impl AddGameView {
                 h_flex()
                     .gap_6()
                     .text_sm()
-                    .child(field("Release", meta.release_date.clone(), cx))
+                    .child(field(t!("add.release"), meta.release_date.clone(), cx))
                     .child(field(
-                        "Developer",
+                        t!("properties.developer"),
                         meta.developers.first().cloned().unwrap_or_default(),
                         cx,
                     ))
                     .child(field(
-                        "Id",
+                        t!("add.id"),
                         self.picked
                             .as_ref()
                             .map(|p| p.id.clone())
@@ -467,30 +471,25 @@ impl AddGameView {
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child("Game folder"),
+                            .child(t!("properties.game_folder")),
                     )
                     .child(
                         h_flex()
                             .gap_2()
                             .items_center()
                             .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_sm()
-                                    .child(
-                                        self.folder
-                                            .clone()
-                                            .unwrap_or_else(|| "No folder selected".to_string()),
-                                    ),
+                                div().flex_1().min_w_0().truncate().text_sm().child(
+                                    self.folder
+                                        .clone()
+                                        .unwrap_or_else(|| t!("add.no_folder").to_string()),
+                                ),
                             )
                             .child(
                                 Button::new("browse-folder")
                                     .small()
                                     .outline()
                                     .icon(IconName::FolderOpen)
-                                    .label("Browse…")
+                                    .label(t!("common.browse"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.browse_folder(window, cx)
                                     })),
@@ -504,7 +503,7 @@ impl AddGameView {
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child("Executable"),
+                            .child(t!("properties.executable")),
                     )
                     .child(
                         div()
@@ -522,13 +521,11 @@ impl AddGameView {
                                 s.text_color(cx.theme().muted_foreground)
                             })
                             .child(if self.exe_path.is_empty() {
-                                "Choose exe…".to_string()
+                                t!("add.choose_exe").to_string()
                             } else {
                                 self.exe_path.clone()
                             })
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.pick_exe(window, cx)
-                            })),
+                            .on_click(cx.listener(|this, _, window, cx| this.pick_exe(window, cx))),
                     ),
             )
             .child(tags)
@@ -583,8 +580,10 @@ impl AddGameView {
         v_flex()
             .gap_3()
             .child(
-                div().text_xs().text_color(cx.theme().muted_foreground)
-                    .child("Pick the background art (placeholder tiles until image scraping is wired up)."),
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(t!("add.background_note")),
             )
             .child(grid)
     }
@@ -594,21 +593,28 @@ impl AddGameView {
         match self.step {
             Step::Search => {
                 row = row.child(
-                    DialogClose::new().child(Button::new("cancel-add").label("Cancel").outline()),
+                    DialogClose::new().child(
+                        Button::new("cancel-add")
+                            .label(t!("common.cancel"))
+                            .outline(),
+                    ),
                 );
             }
             Step::Review => {
                 row = row
-                    .child(Button::new("back-search").label("Back").outline().on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.step = Step::Search;
-                            cx.notify();
-                        }),
-                    ))
+                    .child(
+                        Button::new("back-search")
+                            .label(t!("common.back"))
+                            .outline()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.step = Step::Search;
+                                cx.notify();
+                            })),
+                    )
                     .child(
                         Button::new("to-backgrounds")
                             .primary()
-                            .label("Choose background")
+                            .label(t!("add.choose_background"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.step = Step::Backgrounds;
                                 cx.notify();
@@ -617,17 +623,20 @@ impl AddGameView {
             }
             Step::Backgrounds => {
                 row = row
-                    .child(Button::new("back-review").label("Back").outline().on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.step = Step::Review;
-                            cx.notify();
-                        }),
-                    ))
+                    .child(
+                        Button::new("back-review")
+                            .label(t!("common.back"))
+                            .outline()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.step = Step::Review;
+                                cx.notify();
+                            })),
+                    )
                     .child(
                         Button::new("confirm-add")
                             .primary()
                             .icon(IconName::Plus)
-                            .label("Add to library")
+                            .label(t!("add.confirm"))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.add_to_library(window, cx)),
                             ),
@@ -638,7 +647,8 @@ impl AddGameView {
     }
 }
 
-fn field(label: &'static str, value: String, cx: &App) -> Div {
+fn field(label: impl Into<SharedString>, value: String, cx: &App) -> Div {
+    let label: SharedString = label.into();
     v_flex()
         .gap_0p5()
         .child(

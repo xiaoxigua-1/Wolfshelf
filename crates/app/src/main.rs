@@ -19,6 +19,8 @@ mod wolf;
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 
+rust_i18n::i18n!("locales", fallback = "en");
+
 gpui_kit::actions!(wolfshelf, [Quit]);
 
 fn main() {
@@ -36,9 +38,12 @@ fn main() {
             gpui_kit::init(cx);
             theme::init(cx);
 
+            let settings = settings::Settings::load();
+            rust_i18n::set_locale(settings::Settings::locale_code(&settings.language));
+
             // Disable all UI animations when the user turned them off; GPUI
             // animations (with_animation) automatically respect reduce_motion.
-            cx.set_reduce_motion(!settings::Settings::load().animations_enabled);
+            cx.set_reduce_motion(!settings.animations_enabled);
 
             // Open the SQLite database and load the library. The library shows
             // only what is persisted in the DB — no preset/mock content.
@@ -98,4 +103,19 @@ fn main() {
             })
             .expect("failed to open window");
         });
+}
+
+#[cfg(test)]
+mod locale_tests {
+    #[test]
+    fn locale_files_are_loaded() {
+        rust_i18n::set_locale("zh-TW");
+        assert_eq!(rust_i18n::t!("nav.library"), "遊戲庫");
+        rust_i18n::set_locale("zh-CN");
+        assert_eq!(rust_i18n::t!("nav.library"), "游戏库");
+        rust_i18n::set_locale("ja");
+        assert_eq!(rust_i18n::t!("nav.library"), "ライブラリ");
+        rust_i18n::set_locale("en");
+        assert_eq!(rust_i18n::t!("nav.library"), "Library");
+    }
 }
