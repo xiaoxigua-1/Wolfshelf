@@ -122,11 +122,21 @@ pub async fn fetch_banner(
         // DLsite (and default): use the first `_img_smp` screenshot, else whatever
         // image is available. `_img_main` is the 4:3 cover, so prefer samples.
         _ => {
-            let mut urls = dlsite::DlsiteClient::default().backgrounds(id).await?;
+            let mut urls = match dlsite::DlsiteClient::default().backgrounds(id).await {
+                Ok(urls) => urls,
+                Err(err) => {
+                    log::warn!("banner lookup failed for {id}: {err}");
+                    return Err(err);
+                }
+            };
             if let Some(pos) = urls.iter().position(|u| u.contains("_img_smp")) {
-                return Ok(urls.swap_remove(pos));
+                let url = urls.swap_remove(pos);
+                log::debug!("banner for {id}: {url}");
+                return Ok(url);
             }
-            Ok(urls.into_iter().next().unwrap_or_default())
+            let url = urls.into_iter().next().unwrap_or_default();
+            log::debug!("banner for {id} (fallback): {url}");
+            Ok(url)
         }
     }
 }

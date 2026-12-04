@@ -33,6 +33,7 @@ pub fn db_path() -> std::path::PathBuf {
 /// Open (creating if needed) the pool and ensure the schema exists.
 pub async fn open() -> Result<SqlitePool, sqlx::Error> {
     let path = db_path();
+    log::debug!("opening database at {}", path.display());
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -132,6 +133,7 @@ pub async fn open() -> Result<SqlitePool, sqlx::Error> {
         .max_connections(4)
         .connect(&url)
         .await?;
+    log::debug!("database ready");
     Ok(pool)
 }
 

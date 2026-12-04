@@ -48,6 +48,7 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
     // Avoid triggering Wolf's error path (which crashes when `container create`
     // fails): only launch if the image is actually present on the host.
     if client.inspect_image(image).await.is_err() {
+        log::error!("launch image {image} is not available to Wolf");
         return Err(WolfError::ImageUnavailable(image.to_string()));
     }
 
@@ -67,6 +68,7 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
         .clone()
         .filter(|id| !id.is_empty())
         .ok_or(WolfError::NoSession)?;
+    log::debug!("start_game {}: moonlight session {moonlight_session_id}", game.id);
 
     let profile_id = client
         .list_profiles()
@@ -104,11 +106,13 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
         ports: Vec::new(),
         base_create_json: None,
     };
+    log::debug!("runner {name}: {runner:?}");
 
     // Remove any stale lobby for this runner first (a previous failed setup can
     // leave a broken lobby behind), then create a fresh one below.
     for lobby in client.list_lobbies().await.unwrap_or_default() {
         if matches!(&lobby.runner, Runner::Docker { name: n, .. } if n == &name) {
+            log::debug!("stopping stale lobby {} for runner {name}", lobby.id);
             let _ = client
                 .stop_lobby(&StopLobbyEvent {
                     lobby_id: lobby.id,
@@ -148,15 +152,17 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
         runner,
     };
     let lobby_id = client.create_lobby(&request).await?;
+    log::info!("created lobby {lobby_id} for game {}", game.id);
 
     // Joining switches the Moonlight stream to the game.
     client
         .join_lobby(&JoinLobbyEvent {
-            lobby_id,
+            lobby_id: lobby_id.clone(),
             moonlight_session_id,
             pin: None,
         })
         .await?;
+    log::info!("joined lobby {lobby_id} (game {})", game.id);
     Ok(())
 }
 
@@ -171,7 +177,10 @@ pub async fn reconnect_game(settings: &Settings, game: &Game) -> Result<(), Wolf
         .await?
         .into_iter()
         .find(|l| matches!(&l.runner, Runner::Docker { name: n, .. } if n == &name))
-        .ok_or(WolfError::NoLobby)?;
+        .ok_or_else(|| {
+            log::warn!("reconnect {}: no lobby for runner {name}", game.id);
+            WolfError::NoLobby
+        })?;
     let sessions = client.list_sessions().await?;
     let session = sessions
         .iter()
@@ -185,11 +194,16 @@ pub async fn reconnect_game(settings: &Settings, game: &Game) -> Result<(), Wolf
         .ok_or(WolfError::NoSession)?;
     client
         .join_lobby(&JoinLobbyEvent {
-            lobby_id: lobby.id,
-            moonlight_session_id,
+            lobby_id: lobby.id.clone(),
+            moonlight_session_id: moonlight_session_id.clone(),
             pin: None,
         })
         .await?;
+    log::info!(
+        "rejoined lobby {} for game {} (session {moonlight_session_id})",
+        lobby.id,
+        game.id
+    );
     Ok(())
 }
 
@@ -198,10 +212,10 @@ fn build_client(settings: &Settings) -> Result<Client, WolfError> {
     let mut builder = ClientBuilder::new(api_base(settings));
     match resolve_socket(settings) {
         Some(socket) => {
-            eprintln!("[wolf] using unix socket {}", socket.display());
+            log::debug!("wolf transport: unix socket {}", socket.display());
             builder = builder.unix_socket(socket);
         }
-        None => eprintln!("[wolf] using http {}", api_base(settings)),
+        None => log::debug!("wolf transport: http {}", api_base(settings)),
     }
     Ok(builder.build()?)
 }
@@ -225,6 +239,7 @@ pub async fn running_games(
             _ => None,
         })
         .collect();
+    log::trace!("wolf lobbies: {} total", lobbies.len());
     Ok(game_ids
         .iter()
         .filter(|id| running.contains(runner_name(id).as_str()))
@@ -238,6 +253,7 @@ pub async fn stop_game(settings: &Settings, game: &Game) -> Result<(), WolfError
     let name = runner_name(&game.id);
     for lobby in client.list_lobbies().await? {
         if matches!(&lobby.runner, Runner::Docker { name: n, .. } if n == &name) {
+            log::info!("stopping lobby {} for game {}", lobby.id, game.id);
             client
                 .stop_lobby(&StopLobbyEvent {
                     lobby_id: lobby.id,

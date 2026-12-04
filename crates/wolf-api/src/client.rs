@@ -102,20 +102,24 @@ impl Client {
     }
 
     async fn get_json<T: DeserializeOwned>(&self, path: &str) -> Result<T, Error> {
+        log::debug!("wolf api: GET {path}");
         let response = self.http.get(self.url(path)).send().await?;
         let status = response.status();
         let text = response.text().await?;
         if !status.is_success() {
+            log::warn!("wolf api: GET {path} -> HTTP {}: {text}", status.as_u16());
             return Err(Error::Api(format!("HTTP {}: {text}", status.as_u16())));
         }
         serde_json::from_str(&text).map_err(|e| Error::InvalidResponse(e.to_string()))
     }
 
     async fn post_json<T: Serialize>(&self, path: &str, body: &T) -> Result<String, Error> {
+        log::debug!("wolf api: POST {path}");
         let response = self.http.post(self.url(path)).json(body).send().await?;
         let status = response.status();
         let text = response.text().await?;
         if !status.is_success() {
+            log::warn!("wolf api: POST {path} -> HTTP {}: {text}", status.as_u16());
             return Err(Error::Api(format!("HTTP {}: {text}", status.as_u16())));
         }
         Ok(text)

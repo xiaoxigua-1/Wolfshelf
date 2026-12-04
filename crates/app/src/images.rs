@@ -83,18 +83,35 @@ async fn download_named(url: &str, stem: &str) -> Option<String> {
     let dest = dir.join(format!("{stem}.{}", extension(url)));
     // Reuse an already-cached file.
     if dest.exists() {
+        log::trace!("image cache hit {}", dest.display());
         return Some(dest.to_string_lossy().into_owned());
     }
     let client = crate::scraper::common::http_client(30);
-    let resp = client.get(url).send().await.ok()?;
+    let resp = client.get(url).send().await;
+    let resp = match resp {
+        Ok(resp) => resp,
+        Err(err) => {
+            log::warn!("image download failed ({err}): {url}");
+            return None;
+        }
+    };
     if !resp.status().is_success() {
+        log::warn!("image download rejected ({}): {url}", resp.status());
         return None;
     }
-    let bytes = resp.bytes().await.ok()?;
+    let bytes = match resp.bytes().await {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            log::warn!("image body read failed ({err}): {url}");
+            return None;
+        }
+    };
     if bytes.is_empty() {
+        log::warn!("image download was empty: {url}");
         return None;
     }
     std::fs::write(&dest, &bytes).ok()?;
+    log::debug!("cached image {} ({} bytes)", dest.display(), bytes.len());
     Some(dest.to_string_lossy().into_owned())
 }
 

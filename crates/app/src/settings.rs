@@ -58,7 +58,7 @@ impl Settings {
     /// Persist to disk (best-effort; errors are logged, not fatal).
     pub fn save(&self) {
         if let Err(err) = confy::store("wolfshelf", None, self) {
-            eprintln!("[settings] failed to save config: {err}");
+            log::error!("failed to save config: {err}");
         }
     }
 

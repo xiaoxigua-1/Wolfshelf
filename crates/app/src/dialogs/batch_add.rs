@@ -66,9 +66,10 @@ impl BatchAddView {
         let root = path.clone();
         let handle = window.window_handle();
         cx.spawn(async move |this, cx| {
+            log::info!("scanning game folders under {root}");
             let result = cx
                 .background_spawn(async move {
-                    crate::scanner::scan_game_folders(
+                    let result = crate::scanner::scan_game_folders(
                         std::path::Path::new(&root),
                         &crate::scanner::ScanOptions::default(),
                     )
@@ -83,7 +84,12 @@ impl BatchAddView {
                                 (folder, exe)
                             })
                             .collect::<Vec<_>>()
-                    })
+                    });
+                    match &result {
+                        Ok(folders) => log::info!("scan found {} game folders", folders.len()),
+                        Err(err) => log::error!("scan failed: {err}"),
+                    }
+                    result
                 })
                 .await;
             let _ = cx.update_window(handle, move |_, window, cx| {
@@ -199,6 +205,7 @@ impl BatchAddView {
 
         self.rows[ix].status = RowStatus::Loading;
         cx.notify();
+        log::info!("adding batch row {ix}: id={game_id} source={source} query={query}");
 
         cx.spawn(async move |this, cx| {
             // Network + DB on the background executor; returns the game to cache.
@@ -254,7 +261,10 @@ impl BatchAddView {
                             RowStatus::Existed
                         }
                     }
-                    Err(_) => RowStatus::Error,
+                    Err(err) => {
+                        log::error!("batch row {ix} failed: {err}");
+                        RowStatus::Error
+                    }
                 };
                 if let Some(row) = this.rows.get_mut(ix) {
                     row.status = status;

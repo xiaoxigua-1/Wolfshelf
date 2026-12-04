@@ -21,6 +21,14 @@ use gpui_kit::*;
 gpui_kit::actions!(wolfshelf, [Quit]);
 
 fn main() {
+    // RUST_LOG overrides this default; debug is on for our crate by default so
+    // the library/Wolf flows are debuggable out of the box.
+    env_logger::Builder::from_env(
+        env_logger::Env::default().default_filter_or("info,wolfshelf=debug"),
+    )
+    .init();
+    log::info!("starting wolfshelf");
+
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .run(|cx| {
@@ -33,9 +41,18 @@ fn main() {
 
             // Open the SQLite database and load the library. The library shows
             // only what is persisted in the DB — no preset/mock content.
-            let pool = runtime::block_on(db::open()).expect("failed to open database");
+            let pool = match runtime::block_on(db::open()) {
+                Ok(pool) => {
+                    log::info!("database opened");
+                    pool
+                }
+                Err(err) => {
+                    log::error!("failed to open database: {err}");
+                    panic!("failed to open database: {err}");
+                }
+            };
             let games = runtime::block_on(db::load_games(&pool)).unwrap_or_default();
-            let collections = runtime::block_on(db::load_collections(&pool))
+            let collections: Vec<data::Collection> = runtime::block_on(db::load_collections(&pool))
                 .unwrap_or_default()
                 .into_iter()
                 .map(|c| data::Collection {
@@ -54,6 +71,11 @@ fn main() {
                 membership.entry(game_id).or_default().insert(collection_id);
             }
             cx.set_global(db::Database(pool));
+            log::debug!(
+                "loaded library: {} games, {} collections",
+                games.len(),
+                collections.len()
+            );
             cx.set_global(data::GameLibrary {
                 games,
                 collections,

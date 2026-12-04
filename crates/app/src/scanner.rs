@@ -90,7 +90,7 @@ fn descend(
         Ok(entries) => entries,
         Err(err) => {
             // vnite tolerates per-directory errors (permissions etc.).
-            eprintln!("[scanner] cannot read {}: {err}", dir.display());
+            log::warn!("cannot read {}: {err}", dir.display());
             return;
         }
     };

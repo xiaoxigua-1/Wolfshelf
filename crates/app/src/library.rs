@@ -135,6 +135,7 @@ impl LibraryView {
     /// than changed by hand, so this is the single place that writes it
     /// (memory + DB). Call it from the play lifecycle hooks below.
     fn update_game_status(&mut self, id: &str, status: PlayStatus, cx: &mut Context<Self>) {
+        log::debug!("game {id} status -> {status}");
         data::GameLibrary::set_status(cx, id, status);
         let pool = cx.global::<crate::db::Database>().0.clone();
         let id = id.to_string();
@@ -222,10 +223,12 @@ impl LibraryView {
             .find(|g| g.id == id)
             .cloned()
         else {
+            log::warn!("start_game: unknown game id {id}");
             return;
         };
         let game_id = game.id.clone();
         let settings = crate::settings::Settings::load();
+        log::info!("starting game {game_id}");
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
@@ -249,7 +252,7 @@ impl LibraryView {
                         msg.push_str(&cause.to_string());
                         source = cause.source();
                     }
-                    eprintln!("[wolf] failed to start game {game_id}: {msg}");
+                    log::error!("failed to start game {game_id}: {msg}");
                 }
             }
         })
@@ -265,10 +268,12 @@ impl LibraryView {
             .find(|g| g.id == id)
             .cloned()
         else {
+            log::warn!("stop_game: unknown game id {id}");
             return;
         };
         let game_id = game.id.clone();
         let settings = crate::settings::Settings::load();
+        log::info!("stopping game {game_id}");
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
@@ -283,7 +288,7 @@ impl LibraryView {
                         view.update_game_status(&game_id, PlayStatus::Unplayed, cx);
                     });
                 }
-                Err(err) => eprintln!("[wolf] failed to stop game {game_id}: {err}"),
+                Err(err) => log::error!("failed to stop game {game_id}: {err}"),
             }
         })
         .detach();
@@ -303,6 +308,7 @@ impl LibraryView {
         };
         let game_id = game.id.clone();
         let settings = crate::settings::Settings::load();
+        log::info!("reconnecting game {game_id}");
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
@@ -316,7 +322,7 @@ impl LibraryView {
                         view.update_game_status(&game_id, PlayStatus::Playing, cx);
                     });
                 }
-                Err(err) => eprintln!("[wolf] failed to reconnect game {game_id}: {err}"),
+                Err(err) => log::error!("failed to reconnect game {game_id}: {err}"),
             }
         })
         .detach();
@@ -366,9 +372,11 @@ impl LibraryView {
             .collect();
         self.running = running;
         for id in started {
+            log::debug!("wolf reports running game {id}");
             self.update_game_status(&id, PlayStatus::Playing, cx);
         }
         for id in stale {
+            log::debug!("wolf no longer reports game {id}; clearing status");
             self.update_game_status(&id, PlayStatus::Unplayed, cx);
         }
         cx.notify();

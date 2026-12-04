@@ -219,10 +219,12 @@ impl AddGameView {
             })
             .collect();
         self.searched = true;
+        log::debug!("add-game search {query:?}: {} results", self.results.len());
         cx.notify();
     }
 
     fn pick(&mut self, result: SearchResult, cx: &mut Context<Self>) {
+        log::debug!("add-game picked {} ({})", result.name, result.id);
         self.meta = Some(mock_metadata(&result));
         self.picked = Some(result);
         self.step = Step::Review;
@@ -246,6 +248,7 @@ impl AddGameView {
             Some(crate::settings::Settings::load().bangumi_token).filter(|t| !t.is_empty());
         let pool = cx.global::<crate::db::Database>().0.clone();
         let handle = window.window_handle();
+        log::info!("adding game {game_id} from {source}");
         // Fetch cover + wide banner in the background, then add and persist.
         cx.spawn(async move |_this, cx| {
             let (cover, banner) = cx
@@ -271,6 +274,11 @@ impl AddGameView {
                     })
                 })
                 .await;
+            log::debug!(
+                "fetched images: cover={} banner={}",
+                !cover.is_empty(),
+                !banner.is_empty()
+            );
             let _ = cx.update_window(handle, move |_, window, cx| {
                 game.cover_path = cover;
                 game.banner_path = banner;

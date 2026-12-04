@@ -860,20 +860,27 @@ mod tests {
     #[test]
     #[ignore = "hits the real DLsite API"]
     fn live_search_and_metadata() {
+        let _ = env_logger::builder()
+            .is_test(true)
+            .filter_level(log::LevelFilter::Info)
+            .try_init();
         let client = DlsiteClient::new(Locale::Ja);
         crate::runtime::block_on(async {
             let results = client.search("RJ01114453", None).await.unwrap();
             assert!(!results.is_empty());
             let meta = client.metadata(&results[0].id).await.unwrap().unwrap();
             assert!(!meta.name.is_empty());
-            println!("name: {}", meta.name);
-            println!("release_date: {}", meta.release_date);
-            println!("developers: {:?}", meta.developers);
-            println!("description len: {}", meta.description.len());
-            println!("tags: {:?}", meta.tags);
-            println!("genres: {:?}", meta.genres);
-            println!("score: {:?}", client.score(&results[0].id).await.unwrap());
-            println!("cover: {}", client.cover(&results[0].id).await.unwrap());
+            log::info!("name: {}", meta.name);
+            log::info!("release_date: {}", meta.release_date);
+            log::info!("developers: {:?}", meta.developers);
+            log::info!("description len: {}", meta.description.len());
+            log::info!("tags: {:?}", meta.tags);
+            log::info!("genres: {:?}", meta.genres);
+            log::info!(
+                "score: {:?}",
+                client.score(&results[0].id).await.unwrap()
+            );
+            log::info!("cover: {}", client.cover(&results[0].id).await.unwrap());
         });
     }
 
@@ -882,10 +889,14 @@ mod tests {
     #[test]
     #[ignore = "hits the real DLsite API"]
     fn live_backgrounds() {
+        let _ = env_logger::builder()
+            .is_test(true)
+            .filter_level(log::LevelFilter::Info)
+            .try_init();
         let client = DlsiteClient::new(Locale::Ja);
         crate::runtime::block_on(async {
             let bgs = client.backgrounds("RJ01480824").await.unwrap();
-            println!("backgrounds: {bgs:?}");
+            log::info!("backgrounds: {bgs:?}");
             assert!(bgs.iter().any(|u| u.contains("_img_smp")));
         });
     }

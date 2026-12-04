@@ -73,6 +73,7 @@ pub fn refresh_game_metadata(id: String, window: &mut Window, cx: &mut App) {
         game.source.clone()
     };
     let query = game.id.clone();
+    log::info!("refreshing metadata for {} ({source})", game.id);
     let pool = cx.global::<crate::db::Database>().0.clone();
     let token = Some(crate::settings::Settings::load().bangumi_token).filter(|t| !t.is_empty());
     let handle = window.window_handle();
@@ -135,9 +136,11 @@ pub fn refresh_game_metadata(id: String, window: &mut Window, cx: &mut App) {
                     *existing = game;
                 }
                 cx.refresh_windows();
+                log::info!("refreshed metadata for {title} (cover/banner updated)");
                 window.push_notification(format!("Refreshed metadata for “{title}”."), cx);
             }
             Err(err) => {
+                log::warn!("metadata refresh failed for {id}: {err}");
                 window.push_notification(format!("Refresh failed: {err}"), cx);
             }
         });
