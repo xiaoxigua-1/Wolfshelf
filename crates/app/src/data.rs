@@ -152,6 +152,17 @@ impl GameLibrary {
         cx.refresh_windows();
     }
 
+    /// Add recorded playtime (seconds) and stamp `last_played` in memory.
+    pub fn add_playtime(cx: &mut gpui_kit::App, id: &str, seconds: i64) {
+        let now = chrono::Utc::now().format("%Y-%m-%d %H:%M").to_string();
+        let store = cx.global_mut::<Self>();
+        if let Some(game) = store.games.iter_mut().find(|g| g.id == id) {
+            game.playtime_hours += seconds as f64 / 3600.0;
+            game.last_played = now;
+        }
+        cx.refresh_windows();
+    }
+
     /// Add a game to a collection in memory.
     pub fn add_membership(cx: &mut gpui_kit::App, game_id: &str, collection_id: &str) {
         cx.global_mut::<Self>()

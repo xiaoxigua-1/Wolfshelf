@@ -1,7 +1,7 @@
 //! Library page: resizable game list + showcase poster wall + game detail.
 //! Mirrors vnite's Library layout (docs/vnite-ui-design.md §5).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::error::Error as _;
 use std::time::Duration;
 
@@ -70,6 +70,20 @@ enum ListEntry {
     Row(Game),
 }
 
+/// An in-progress play session tracked while a game is running.
+struct ActiveSession {
+    id: i64,
+    started_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Result of reconciling the tracked sessions with Wolf + the database.
+struct Reconcile {
+    running: Vec<String>,
+    active: HashMap<String, ActiveSession>,
+    /// (game_id, recorded seconds) for sessions that just ended.
+    ended: Vec<(String, i64)>,
+}
+
 pub struct LibraryView {
     pub search: Entity<InputState>,
     pub query: String,
@@ -78,6 +92,12 @@ pub struct LibraryView {
     pub selected: Option<String>,
     pub detail_tab: usize,
     pub running: HashSet<String>,
+    /// In-progress play sessions (game id -> session row + start time).
+    sessions: HashMap<String, ActiveSession>,
+    /// Cached per-game play history for the Record tab.
+    history: HashMap<String, Vec<crate::db::PlaySession>>,
+    /// Guard against overlapping Wolf reconciliation requests.
+    syncing: bool,
     collapsed: HashSet<String>,
     showcase_scroll: ScrollHandle,
     list_scroll: ScrollHandle,
@@ -102,6 +122,9 @@ impl LibraryView {
             selected: None,
             detail_tab: 0,
             running: HashSet::new(),
+            sessions: HashMap::new(),
+            history: HashMap::new(),
+            syncing: false,
             collapsed: HashSet::new(),
             showcase_scroll: ScrollHandle::new(),
             list_scroll: ScrollHandle::new(),
@@ -240,6 +263,7 @@ impl LibraryView {
                     let _ = this.update(cx, |view, cx| {
                         view.running.insert(game_id.clone());
                         view.update_game_status(&game_id, PlayStatus::Playing, cx);
+                        view.sync_wolf_status(cx);
                     });
                 }
                 Err(err) => {
@@ -286,6 +310,7 @@ impl LibraryView {
                         view.running.remove(&game_id);
                         // Not running: no status (more statuses will come later).
                         view.update_game_status(&game_id, PlayStatus::Unplayed, cx);
+                        view.sync_wolf_status(cx);
                     });
                 }
                 Err(err) => log::error!("failed to stop game {game_id}: {err}"),
@@ -320,6 +345,7 @@ impl LibraryView {
                     let _ = this.update(cx, |view, cx| {
                         view.running.insert(game_id.clone());
                         view.update_game_status(&game_id, PlayStatus::Playing, cx);
+                        view.sync_wolf_status(cx);
                     });
                 }
                 Err(err) => log::error!("failed to reconnect game {game_id}: {err}"),
@@ -328,9 +354,13 @@ impl LibraryView {
         .detach();
     }
 
-    /// Query Wolf for which games currently have a running lobby/container and
-    /// reconcile `running` + the "Playing" status with it.
+    /// Reconcile Wolf's running games with the tracked play sessions, starting
+    /// sessions for games that just started and ending/recording those that
+    /// stopped. Also derives `Playing` status from Wolf's actual state.
     fn sync_wolf_status(&mut self, cx: &mut Context<Self>) {
+        if self.syncing {
+            return;
+        }
         let ids: Vec<String> = cx
             .global::<data::GameLibrary>()
             .games
@@ -340,22 +370,25 @@ impl LibraryView {
         if ids.is_empty() {
             return;
         }
+        self.syncing = true;
+        let prev_active: HashSet<String> = self.sessions.keys().cloned().collect();
+        let pool = cx.global::<crate::db::Database>().0.clone();
         cx.spawn(async move |this, cx| {
-            let running = cx
-                .background_spawn(async move {
-                    let settings = crate::settings::Settings::load();
-                    crate::runtime::block_on(crate::wolf::running_games(&settings, &ids))
-                })
+            let reconcile = cx
+                .background_spawn(async move { reconcile_sessions(&pool, &ids, &prev_active) })
                 .await;
-            if let Ok(running) = running {
-                let _ = this.update(cx, |view, cx| view.apply_wolf_running(running, cx));
-            }
+            let _ = this.update(cx, |view, cx| {
+                view.syncing = false;
+                if let Some(reconcile) = reconcile {
+                    view.apply_reconcile(reconcile, cx);
+                }
+            });
         })
         .detach();
     }
 
-    fn apply_wolf_running(&mut self, running: Vec<String>, cx: &mut Context<Self>) {
-        let running: HashSet<String> = running.into_iter().collect();
+    fn apply_reconcile(&mut self, reconcile: Reconcile, cx: &mut Context<Self>) {
+        let running: HashSet<String> = reconcile.running.into_iter().collect();
         let started: Vec<String> = running
             .iter()
             .filter(|id| !self.running.contains(*id))
@@ -371,6 +404,7 @@ impl LibraryView {
             .map(|g| g.id.clone())
             .collect();
         self.running = running;
+        self.sessions = reconcile.active;
         for id in started {
             log::debug!("wolf reports running game {id}");
             self.update_game_status(&id, PlayStatus::Playing, cx);
@@ -379,7 +413,41 @@ impl LibraryView {
             log::debug!("wolf no longer reports game {id}; clearing status");
             self.update_game_status(&id, PlayStatus::Unplayed, cx);
         }
+        let mut reload_history: Option<String> = None;
+        for (id, secs) in reconcile.ended {
+            if secs > 0 {
+                log::info!("recorded {secs}s of playtime for {id}");
+                data::GameLibrary::add_playtime(cx, &id, secs);
+            }
+            self.history.remove(&id);
+            if self.selected.as_deref() == Some(id.as_str()) {
+                reload_history = Some(id);
+            }
+        }
+        if let Some(id) = reload_history {
+            self.load_history(id, cx);
+        }
         cx.notify();
+    }
+
+    /// Load a game's play history for the Record tab.
+    fn load_history(&mut self, game_id: String, cx: &mut Context<Self>) {
+        let pool = cx.global::<crate::db::Database>().0.clone();
+        let gid = game_id.clone();
+        cx.spawn(async move |this, cx| {
+            let list = cx
+                .background_spawn(async move {
+                    crate::runtime::block_on(crate::db::sessions_for_game(&pool, &gid))
+                })
+                .await;
+            if let Ok(list) = list {
+                let _ = this.update(cx, |view, cx| {
+                    view.history.insert(game_id, list);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
     }
 
     pub fn set_filter(&mut self, filter: Option<PlayStatus>, cx: &mut Context<Self>) {
@@ -1552,12 +1620,17 @@ impl LibraryView {
             .child(Tab::new().flex_1().label("Memory"))
             .on_click(cx.listener(|this, ix: &usize, _, cx| {
                 this.detail_tab = *ix;
+                if *ix == 1
+                    && let Some(id) = this.selected.clone()
+                {
+                    this.load_history(id, cx);
+                }
                 cx.notify();
             }));
 
         let content = match self.detail_tab {
             0 => self.render_overview(game, cx),
-            1 => self.render_record_tab(cx),
+            1 => self.render_record_tab(game, cx),
             2 => empty_state(
                 IconName::Save,
                 "No saves yet",
@@ -1749,14 +1822,180 @@ impl LibraryView {
             .child(div().flex_1().min_w_0().text_sm().child(shown))
     }
 
-    fn render_record_tab(&self, _cx: &App) -> Div {
-        // Per-game play history is not recorded yet; no preset/mock content.
-        empty_state(
-            IconName::Clock,
-            "No play history yet",
-            "Sessions for this game will appear here once recorded.",
-        )
+    fn render_record_tab(&self, game: &Game, cx: &App) -> Div {
+        let Some(sessions) = self.history.get(&game.id) else {
+            return empty_state(
+                IconName::Clock,
+                "Loading play history…",
+                "Reading recorded sessions.",
+            );
+        };
+        if sessions.is_empty() {
+            return empty_state(
+                IconName::Clock,
+                "No play history yet",
+                "Sessions for this game will appear here once recorded.",
+            );
+        }
+        let mut list = v_flex().gap_2();
+        for session in sessions {
+            let started = format_session_time(&session.started_at);
+            let ended = if session.ended_at.is_empty() {
+                "In progress".to_string()
+            } else {
+                format_session_time(&session.ended_at)
+            };
+            list = list.child(
+                h_flex()
+                    .w_full()
+                    .justify_between()
+                    .items_center()
+                    .px_3()
+                    .py_2()
+                    .rounded(px(8.0))
+                    .bg(cx.theme().secondary)
+                    .child(
+                        v_flex()
+                            .gap_0p5()
+                            .child(div().text_sm().font_medium().child(started))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(format!("→ {ended}")),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_semibold()
+                            .child(format_duration(session.duration_secs)),
+                    ),
+            );
+        }
+        v_flex()
+            .gap_3()
+            .child(
+                div()
+                    .text_sm()
+                    .font_semibold()
+                    .child(format!("{} sessions", sessions.len())),
+            )
+            .child(list)
     }
+}
+
+/// Format an RFC3339 timestamp for display, falling back to the raw string.
+fn format_session_time(raw: &str) -> String {
+    chrono::DateTime::parse_from_rfc3339(raw)
+        .map(|dt| dt.format("%Y-%m-%d %H:%M").to_string())
+        .unwrap_or_else(|_| raw.to_string())
+}
+
+/// Human-readable session duration.
+fn format_duration(secs: i64) -> String {
+    let secs = secs.max(0);
+    let hours = secs / 3600;
+    let minutes = (secs % 3600) / 60;
+    if hours > 0 {
+        format!("{hours}h {minutes}m")
+    } else if minutes > 0 {
+        format!("{minutes}m")
+    } else {
+        format!("{secs}s")
+    }
+}
+
+/// Reconcile Wolf's live lobbies with the `play_sessions` table.
+///
+/// - Running game with an open session: resume it.
+/// - Running game without: start a new session.
+/// - Open session whose game stopped: end it (recording the elapsed time) when
+///   it was being tracked by this process, otherwise close it with 0 seconds
+///   (the end time is unknown after a restart).
+fn reconcile_sessions(
+    pool: &sqlx::SqlitePool,
+    game_ids: &[String],
+    prev_active: &HashSet<String>,
+) -> Option<Reconcile> {
+    let settings = crate::settings::Settings::load();
+    let running = crate::runtime::block_on(crate::wolf::running_games(&settings, game_ids)).ok()?;
+    let running_set: HashSet<String> = running.iter().cloned().collect();
+    let open = crate::runtime::block_on(crate::db::open_sessions(pool)).unwrap_or_default();
+    let now = chrono::Utc::now();
+
+    let mut active: HashMap<String, ActiveSession> = HashMap::new();
+    let mut ended = Vec::new();
+    for session in open {
+        let started_at = chrono::DateTime::parse_from_rfc3339(&session.started_at)
+            .map(|d| d.with_timezone(&chrono::Utc))
+            .unwrap_or(now);
+        if running_set.contains(&session.game_id) {
+            active.insert(
+                session.game_id.clone(),
+                ActiveSession {
+                    id: session.id,
+                    started_at,
+                },
+            );
+            continue;
+        }
+        // Game is no longer running. Only count time if we were tracking it.
+        let duration = if prev_active.contains(&session.game_id) {
+            (now - started_at).num_seconds().max(0)
+        } else {
+            log::warn!(
+                "closing orphan session {} for {} (end time unknown)",
+                session.id,
+                session.game_id
+            );
+            0
+        };
+        match crate::runtime::block_on(crate::db::end_session(
+            pool,
+            session.id,
+            &session.game_id,
+            duration,
+        )) {
+            Ok(()) => {
+                log::info!(
+                    "ended play session {} for {} ({}s)",
+                    session.id,
+                    session.game_id,
+                    duration
+                );
+                if duration > 0 {
+                    ended.push((session.game_id, duration));
+                }
+            }
+            Err(err) => log::error!("failed to end session {}: {err}", session.id),
+        }
+    }
+
+    for game_id in &running_set {
+        if active.contains_key(game_id) {
+            continue;
+        }
+        match crate::runtime::block_on(crate::db::start_session(pool, game_id)) {
+            Ok(id) => {
+                log::info!("started play session {id} for {game_id}");
+                active.insert(
+                    game_id.clone(),
+                    ActiveSession {
+                        id,
+                        started_at: now,
+                    },
+                );
+            }
+            Err(err) => log::error!("failed to start session for {game_id}: {err}"),
+        }
+    }
+
+    Some(Reconcile {
+        running,
+        active,
+        ended,
+    })
 }
 
 fn site_row(name: impl Into<SharedString>) -> Stateful<Div> {

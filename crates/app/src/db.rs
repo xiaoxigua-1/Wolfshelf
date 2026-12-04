@@ -398,9 +398,11 @@ pub async fn end_session(
     game_id: &str,
     duration_secs: i64,
 ) -> Result<(), sqlx::Error> {
-    let now = chrono::Utc::now().to_rfc3339();
+    let now = chrono::Utc::now();
+    let ended_at = now.to_rfc3339();
+    let display = now.format("%Y-%m-%d %H:%M").to_string();
     sqlx::query("UPDATE play_sessions SET ended_at=?1, duration_secs=?2 WHERE id=?3")
-        .bind(&now)
+        .bind(&ended_at)
         .bind(duration_secs)
         .bind(session_id)
         .execute(pool)
@@ -409,11 +411,32 @@ pub async fn end_session(
         "UPDATE games SET playtime_secs = playtime_secs + ?1, last_played = ?2 WHERE id = ?3",
     )
     .bind(duration_secs)
-    .bind(&now)
+    .bind(&display)
     .bind(game_id)
     .execute(pool)
     .await?;
     Ok(())
+}
+
+/// Sessions that were started but never ended (e.g. the app was closed while a
+/// game was running). Used to resume or reconcile on startup.
+pub async fn open_sessions(pool: &SqlitePool) -> Result<Vec<PlaySession>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT id, game_id, started_at, ended_at, duration_secs FROM play_sessions
+         WHERE ended_at = '' ORDER BY started_at DESC",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| PlaySession {
+            id: r.try_get("id").unwrap_or(0),
+            game_id: r.try_get("game_id").unwrap_or_default(),
+            started_at: r.try_get("started_at").unwrap_or_default(),
+            ended_at: r.try_get("ended_at").unwrap_or_default(),
+            duration_secs: r.try_get("duration_secs").unwrap_or(0),
+        })
+        .collect())
 }
 
 pub async fn sessions_for_game(
