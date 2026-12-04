@@ -97,6 +97,8 @@ pub struct LibraryView {
     /// Batch-selection mode (checkbox overlays on rows/posters).
     pub selecting: bool,
     pub selection: HashSet<String>,
+    /// Anchor for shift-click range selection.
+    selection_anchor: Option<String>,
     pub detail_tab: usize,
     pub running: HashSet<String>,
     /// In-progress play sessions (game id -> session row + start time).
@@ -170,6 +172,7 @@ impl LibraryView {
             selected: None,
             selecting: false,
             selection: HashSet::new(),
+            selection_anchor: None,
             detail_tab: 0,
             running: HashSet::new(),
             sessions: HashMap::new(),
@@ -939,12 +942,86 @@ impl LibraryView {
     pub fn start_selection(&mut self, cx: &mut Context<Self>) {
         self.selecting = true;
         self.selection.clear();
+        self.selection_anchor = None;
         cx.notify();
     }
 
     pub fn cancel_selection(&mut self, cx: &mut Context<Self>) {
         self.selecting = false;
         self.selection.clear();
+        self.selection_anchor = None;
+        cx.notify();
+    }
+
+    /// Click handling shared by nav rows and wall posters: Shift selects a
+    /// contiguous range from the last anchor, Ctrl/Cmd toggles, otherwise a
+    /// plain click opens the game (or toggles when already selecting).
+    fn handle_game_click(
+        &mut self,
+        id: &str,
+        event: &ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let modifiers = event.modifiers();
+        if modifiers.shift {
+            if !self.selecting {
+                self.selecting = true;
+                self.selection.clear();
+            }
+            let ids = self.flat_game_ids(cx);
+            let anchor = self.selection_anchor.clone();
+            let range = anchor.and_then(|anchor| {
+                let a = ids.iter().position(|x| *x == anchor)?;
+                let b = ids.iter().position(|x| x == id)?;
+                let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
+                Some(ids[lo..=hi].to_vec())
+            });
+            match range {
+                Some(range) => self.selection = range.into_iter().collect(),
+                None => {
+                    self.selection.insert(id.to_string());
+                }
+            }
+            self.selection_anchor = Some(id.to_string());
+            cx.notify();
+            return;
+        }
+        if modifiers.control || modifiers.platform {
+            if !self.selecting {
+                self.selecting = true;
+                self.selection.clear();
+            }
+            self.toggle_selected(id, cx);
+            self.selection_anchor = Some(id.to_string());
+            return;
+        }
+        if self.selecting {
+            self.toggle_selected(id, cx);
+            self.selection_anchor = Some(id.to_string());
+        } else {
+            self.selection_anchor = Some(id.to_string());
+            self.select_game(id, window, cx);
+        }
+    }
+
+    /// Game ids in the visible list order (headers skipped), for Shift ranges.
+    fn flat_game_ids(&self, cx: &App) -> Vec<String> {
+        self.list_layout(cx)
+            .into_iter()
+            .filter_map(|entry| match entry {
+                ListEntry::Row(game) => Some(game.id),
+                ListEntry::Header { .. } => None,
+            })
+            .collect()
+    }
+
+    /// Start selection mode with just this game selected (context menu).
+    fn select_only(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.selecting = true;
+        self.selection.clear();
+        self.selection.insert(id.to_string());
+        self.selection_anchor = Some(id.to_string());
         cx.notify();
     }
 
@@ -1289,12 +1366,8 @@ impl LibraryView {
                                 ),
                         )
                     })
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if this.selecting {
-                            this.toggle_selected(&id, cx);
-                        } else {
-                            this.select_game(&id, window, cx)
-                        }
+                    .on_click(cx.listener(move |this, event, window, cx| {
+                        this.handle_game_click(&id, event, window, cx)
                     }))
                     .context_menu(move |menu, window, cx| {
                         let collections: Vec<(String, String)> = cx
@@ -1697,6 +1770,15 @@ impl LibraryView {
             }
         }));
 
+        // Enter batch selection with just this game selected.
+        let this_select = this.clone();
+        let gid_select = game_id.clone();
+        menu = menu.item(PopupMenuItem::new("Select").on_click(move |_, _, cx| {
+            if let Some(view) = this_select.upgrade() {
+                view.update(cx, |v, cx| v.select_only(&gid_select, cx));
+            }
+        }));
+
         // Delete.
         let title = game.title.clone();
         let gid_del = game_id.clone();
@@ -2053,12 +2135,8 @@ impl LibraryView {
                             let (icon, color) = Self::status_icon(PlayStatus::Playing);
                             s.child(Icon::new(icon).size(px(14.0)).text_color(color))
                         })
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            if this.selecting {
-                                this.toggle_selected(&id, cx);
-                            } else {
-                                this.select_game(&id, window, cx)
-                            }
+                        .on_click(cx.listener(move |this, event, window, cx| {
+                            this.handle_game_click(&id, event, window, cx)
                         }));
                     if selected {
                         row = row.font_semibold();
