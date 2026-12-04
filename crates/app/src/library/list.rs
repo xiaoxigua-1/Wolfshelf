@@ -422,6 +422,7 @@ impl LibraryView {
                     .tooltip(t!("sort.tooltip", sort = sort.label()).to_string()),
             )
             .content(move |_, _, cx| {
+                let popover = cx.entity();
                 let mut menu = v_flex().min_w(px(170.0)).gap_1();
                 menu = menu.child(
                     div()
@@ -439,14 +440,16 @@ impl LibraryView {
                 ] {
                     let lib = weak_sort.clone();
                     let cid = sort_id.clone();
+                    let popover = popover.clone();
                     menu = menu.child(menu_item(
                         SharedString::from(format!("wall-sort-{}-{}", cid, by.id_part())),
                         by.label(),
                         cx,
-                        move |_, cx| {
+                        move |window, cx| {
                             if let Some(lib) = lib.upgrade() {
                                 lib.update(cx, |l, cx| l.set_collection_sort(cid.clone(), by, cx));
                             }
+                            popover.update(cx, |state, cx| state.dismiss(window, cx));
                         },
                     ));
                 }
@@ -928,6 +931,7 @@ impl LibraryView {
                     .tooltip(t!("sort.tooltip", sort = sort.label()).to_string()),
             )
             .content(move |_, _, cx| {
+                let popover = cx.entity();
                 let mut menu = v_flex().min_w(px(180.0)).gap_1();
                 menu = menu.child(
                     div()
@@ -944,14 +948,16 @@ impl LibraryView {
                     SortBy::Score,
                 ] {
                     let lib = weak_sort.clone();
+                    let popover = popover.clone();
                     menu = menu.child(menu_item(
                         SharedString::from(format!("nav-sort-{}", by.id_part())),
                         by.label(),
                         cx,
-                        move |_, cx| {
+                        move |window, cx| {
                             if let Some(lib) = lib.upgrade() {
                                 lib.update(cx, |l, cx| l.set_sort(by, cx));
                             }
+                            popover.update(cx, |state, cx| state.dismiss(window, cx));
                         },
                     ));
                 }
