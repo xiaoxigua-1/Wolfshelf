@@ -4,9 +4,10 @@ use super::*;
 use crate::data::{self, Game};
 use gpui_kit::component::{
     ActiveTheme,
+    button::Button,
     calendar::Date,
     date_picker::{DatePicker, DatePickerState},
-    dialog::DialogButtonProps,
+    dialog::{DialogAction, DialogClose, DialogFooter},
     group_box::GroupBox,
     h_flex,
     input::{Input, InputState, Textarea, TextareaState},
@@ -395,14 +396,22 @@ impl LibraryView {
                             ),
                         ),
                 )
-                .button_props(
-                    DialogButtonProps::default()
-                        .ok_text(t!("common.done"))
-                        .show_cancel(false),
+                .footer(
+                    DialogFooter::new()
+                        .child(
+                            DialogClose::new().trigger(|button| button.label(t!("common.cancel"))),
+                        )
+                        .child(
+                            DialogAction::new().child(
+                                Button::new("properties-save")
+                                    .primary()
+                                    .label(t!("common.save")),
+                            ),
+                        ),
                 )
-                .on_close(move |_, _, cx| {
+                .on_ok(move |_, _, cx| {
                     let Some(mut game) = data::GameLibrary::game(cx, &gid_ok) else {
-                        return;
+                        return true;
                     };
                     let title = title_ok.read(cx).value().trim().to_string();
                     game.title = if title.is_empty() {
@@ -458,6 +467,7 @@ impl LibraryView {
                         }
                     })
                     .detach();
+                    true
                 })
         });
     }
@@ -643,10 +653,18 @@ impl LibraryView {
                 .title(t!("collection.new"))
                 .width(px(360.0))
                 .child(Input::new(&input_for_build))
-                .button_props(
-                    DialogButtonProps::default()
-                        .ok_text(t!("common.create"))
-                        .show_cancel(true),
+                .footer(
+                    DialogFooter::new()
+                        .child(
+                            DialogClose::new().trigger(|button| button.label(t!("common.cancel"))),
+                        )
+                        .child(
+                            DialogAction::new().child(
+                                Button::new("collection-create-save")
+                                    .primary()
+                                    .label(t!("common.create")),
+                            ),
+                        ),
                 )
                 .on_ok({
                     let input = input.clone();
@@ -685,10 +703,18 @@ impl LibraryView {
                 .title(t!("collection.rename"))
                 .width(px(360.0))
                 .child(Input::new(&input_for_build))
-                .button_props(
-                    DialogButtonProps::default()
-                        .ok_text(t!("common.rename"))
-                        .show_cancel(true),
+                .footer(
+                    DialogFooter::new()
+                        .child(
+                            DialogClose::new().trigger(|button| button.label(t!("common.cancel"))),
+                        )
+                        .child(
+                            DialogAction::new().child(
+                                Button::new("collection-rename-save")
+                                    .primary()
+                                    .label(t!("common.rename")),
+                            ),
+                        ),
                 )
                 .on_ok({
                     let input = input.clone();
