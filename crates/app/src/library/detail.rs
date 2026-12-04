@@ -105,7 +105,22 @@ impl LibraryView {
         }
     }
 
-    pub(super) fn render_detail(&self, game: &Game, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// Cover size for the detail header, scaled from the window width so it
+    /// stays readable on small windows and gets larger on high-resolution ones.
+    fn cover_metrics(window: &Window) -> (Pixels, Pixels) {
+        let width = (window.viewport_size().width.as_f32() * 0.11).clamp(150.0, 230.0);
+        (px(width), px(width * 1.5))
+    }
+
+    pub(super) fn render_detail(
+        &self,
+        game: &Game,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let (cover_w, cover_h) = Self::cover_metrics(window);
+        let cover_offset = px(-cover_h.as_f32() * 0.32);
+
         let id = game.id.clone();
         let menu_game = game.clone();
         let is_running = self.running.contains(&id);
@@ -217,8 +232,8 @@ impl LibraryView {
                         // Cover is bottom-aligned with the action buttons and
                         // lifts up into the banner (vnite header).
                         div()
-                            .mt(px(-72.0))
-                            .child(self.cover_art(game, px(113.0), px(170.0))),
+                            .mt(cover_offset)
+                            .child(self.cover_art(game, cover_w, cover_h)),
                     ),
             )
             .child(

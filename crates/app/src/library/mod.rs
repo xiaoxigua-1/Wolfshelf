@@ -350,7 +350,7 @@ impl Render for LibraryView {
             match &selected {
                 Some(game) => {
                     let game = game.clone();
-                    self.render_detail(&game, cx).into_any_element()
+                    self.render_detail(&game, window, cx).into_any_element()
                 }
                 None => self.render_showcase(window, cx).into_any_element(),
             }
