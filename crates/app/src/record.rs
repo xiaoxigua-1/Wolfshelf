@@ -21,6 +21,7 @@ pub struct RecordView {
     scroll: ScrollHandle,
     sessions: Vec<crate::db::PlaySession>,
     loaded: bool,
+    chart_interactions: bool,
 }
 
 impl RecordView {
@@ -30,6 +31,7 @@ impl RecordView {
             scroll: ScrollHandle::new(),
             sessions: Vec::new(),
             loaded: false,
+            chart_interactions: crate::settings::Settings::load().chart_interactions_enabled,
         };
         view.load_sessions(cx);
         view
@@ -37,6 +39,8 @@ impl RecordView {
 
     /// Reload recorded sessions (called when the Record page becomes visible).
     pub fn reload(&mut self, cx: &mut Context<Self>) {
+        self.chart_interactions =
+            crate::settings::Settings::load().chart_interactions_enabled;
         self.load_sessions(cx);
     }
 
@@ -186,6 +190,7 @@ fn playtime_chart(
     buckets: &[(String, f64)],
     bar_width: f32,
     label_every: usize,
+    interactive: bool,
     cx: &App,
 ) -> Div {
     let max = buckets
@@ -222,6 +227,22 @@ fn playtime_chart(
         let height =
             ((*minutes / max) as f32 * PLOT_HEIGHT).max(if *minutes > 0.0 { 2.0 } else { 0.0 });
         let tip = format!("{label}: {}", format_minutes(*minutes));
+        let mut bar = div()
+            .id(SharedString::from(format!("bar-{label}")))
+            .w_full()
+            .max_w(px(bar_width))
+            .h(px(height))
+            .rounded(px(3.0))
+            .bg(if *minutes > 0.0 {
+                cx.theme().primary
+            } else {
+                cx.theme().secondary
+            });
+        if interactive {
+            bar = bar
+                .hover(|s| s.opacity(0.8))
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx));
+        }
         bars = bars.child(
             v_flex()
                 .flex_1()
@@ -229,20 +250,7 @@ fn playtime_chart(
                 .h_full()
                 .justify_end()
                 .items_center()
-                .child(
-                    div()
-                        .id(SharedString::from(format!("bar-{label}")))
-                        .w_full()
-                        .max_w(px(bar_width))
-                        .h(px(height))
-                        .rounded(px(3.0))
-                        .bg(if *minutes > 0.0 {
-                            cx.theme().primary
-                        } else {
-                            cx.theme().secondary
-                        })
-                        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)),
-                ),
+                .child(bar),
         );
     }
 
@@ -296,7 +304,12 @@ fn playtime_chart(
         )
 }
 
-fn time_report(tab: usize, buckets: Vec<(String, f64)>, cx: &App) -> AnyElement {
+fn time_report(
+    tab: usize,
+    buckets: Vec<(String, f64)>,
+    interactive: bool,
+    cx: &App,
+) -> AnyElement {
     let now = Local::now();
     let (title, subtitle, bar_width, label_every) = match tab {
         1 => {
@@ -371,7 +384,13 @@ fn time_report(tab: usize, buckets: Vec<(String, f64)>, cx: &App) -> AnyElement 
                             .text_color(cx.theme().muted_foreground)
                             .child(format!("{} total · {subtitle}", format_minutes(total))),
                     )
-                    .child(playtime_chart(&buckets, bar_width, label_every, cx)),
+                    .child(playtime_chart(
+                        &buckets,
+                        bar_width,
+                        label_every,
+                        interactive,
+                        cx,
+                    )),
             ),
         )
         .into_any_element()
@@ -523,7 +542,7 @@ impl Render for RecordView {
                         2 => monthly_buckets(&self.sessions),
                         _ => weekly_buckets(&self.sessions),
                     };
-                    time_report(self.tab, buckets, cx)
+                    time_report(self.tab, buckets, self.chart_interactions, cx)
                 }
             }
             _ => crate::library::empty_state(

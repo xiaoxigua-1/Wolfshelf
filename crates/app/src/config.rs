@@ -21,6 +21,7 @@ pub struct ConfigView {
     pub show_recent: bool,
     pub show_playtime: bool,
     pub animations_enabled: bool,
+    pub chart_interactions_enabled: bool,
     settings: crate::settings::Settings,
     bangumi_token: Entity<InputState>,
     wolf_api_url: Entity<InputState>,
@@ -80,6 +81,7 @@ impl ConfigView {
             show_recent: settings.show_recent,
             show_playtime: settings.show_playtime,
             animations_enabled: settings.animations_enabled,
+            chart_interactions_enabled: settings.chart_interactions_enabled,
             settings,
             bangumi_token,
             wolf_api_url,
@@ -99,6 +101,7 @@ impl ConfigView {
         self.settings.show_recent = self.show_recent;
         self.settings.show_playtime = self.show_playtime;
         self.settings.animations_enabled = self.animations_enabled;
+        self.settings.chart_interactions_enabled = self.chart_interactions_enabled;
         self.settings.bangumi_token = self.bangumi_token.read(cx).value().trim().to_string();
         self.settings.wolf_api_url = self.wolf_api_url.read(cx).value().trim().to_string();
         self.settings.wolf_socket = self.wolf_socket.read(cx).value().trim().to_string();
@@ -268,6 +271,20 @@ impl Render for ConfigView {
                                     .on_change(cx.listener(|this, checked: &bool, _, cx| {
                                         this.animations_enabled = *checked;
                                         cx.set_reduce_motion(!*checked);
+                                        this.persist(cx);
+                                        cx.notify();
+                                    })),
+                                cx,
+                            ),
+                        )
+                        .child(
+                            self.row(
+                                "Enable chart interactions",
+                                "Show tooltips and hover highlights on charts",
+                                Switch::new("chart-interactions")
+                                    .checked(self.chart_interactions_enabled)
+                                    .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                        this.chart_interactions_enabled = *checked;
                                         this.persist(cx);
                                         cx.notify();
                                     })),

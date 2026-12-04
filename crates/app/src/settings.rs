@@ -16,6 +16,8 @@ pub struct Settings {
     pub show_playtime: bool,
     /// Whether UI animations (chart loading, tab transitions, …) are enabled.
     pub animations_enabled: bool,
+    /// Whether charts respond to hover (tooltips/highlight).
+    pub chart_interactions_enabled: bool,
     /// UI language label (matches the Config page Select).
     pub language: String,
     /// Optional Bangumi personal access token; empty = anonymous.
@@ -39,6 +41,7 @@ impl Default for Settings {
             show_recent: true,
             show_playtime: true,
             animations_enabled: true,
+            chart_interactions_enabled: true,
             language: "English".to_string(),
             bangumi_token: String::new(),
             default_source: "DLsite".to_string(),
