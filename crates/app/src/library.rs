@@ -1558,12 +1558,12 @@ impl LibraryView {
 
         // vnite-style hero: the wide banner sits above the header (content is
         // pushed down), fading into the page background so the title/description
-        // are never covered.
+        // are never covered. vnite sizes it at ~55vh; use a generous fixed height.
         let banner_block: Option<AnyElement> = Self::banner_path_for(game).map(|path| {
             let bg = cx.theme().background;
             div()
                 .w_full()
-                .h(px(280.0))
+                .h(px(460.0))
                 .relative()
                 .overflow_hidden()
                 .child(img(path).w_full().h_full().object_fit(ObjectFit::Cover))
