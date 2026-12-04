@@ -243,6 +243,7 @@ impl LibraryView {
             let value = path.to_string_lossy().to_string();
             let _ = cx.update_window(handle, move |_, window, cx| {
                 target.update(cx, |state, cx| state.set_value(value, window, cx));
+                cx.refresh_windows();
             });
         })
         .detach();
@@ -279,8 +280,11 @@ impl LibraryView {
             cx.new(|cx| InputState::new(window, cx).default_value(game.cover_path.clone()));
         let banner_input =
             cx.new(|cx| InputState::new(window, cx).default_value(game.banner_path.clone()));
-        let description_input =
-            cx.new(|cx| TextareaState::new(window, cx).default_value(game.description.clone()));
+        let description_input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .default_value(game.description.clone())
+                .auto_grow(3, 14)
+        });
 
         let exe_input =
             cx.new(|cx| InputState::new(window, cx).default_value(game.exe_path.clone()));
@@ -302,10 +306,63 @@ impl LibraryView {
                 )
                 .child(div().flex_1().min_w_0().child(el))
         };
+        let field_top = move |label: &'static str, el: AnyElement| {
+            h_flex()
+                .items_start()
+                .gap_3()
+                .child(
+                    div()
+                        .w(px(110.0))
+                        .flex_shrink_0()
+                        .pt_1p5()
+                        .text_sm()
+                        .text_color(muted)
+                        .child(label),
+                )
+                .child(div().flex_1().min_w_0().child(el))
+        };
+
+        let border = cx.theme().border;
+        let background = cx.theme().background;
+        let hover_bg = cx.theme().secondary;
+        let foreground = cx.theme().foreground;
+        let path_field = move |value: SharedString,
+                               id: &'static str,
+                               target: Entity<InputState>,
+                               prompt: &'static str|
+              -> AnyElement {
+            let empty = value.is_empty();
+            let label = if empty {
+                SharedString::from("Choose a file…")
+            } else {
+                value
+            };
+            div()
+                .id(id)
+                .h(px(32.0))
+                .w_full()
+                .px_3()
+                .flex()
+                .items_center()
+                .rounded(px(6.0))
+                .border_1()
+                .border_color(border)
+                .bg(background)
+                .cursor_pointer()
+                .hover(move |style| style.bg(hover_bg))
+                .text_sm()
+                .text_color(if empty { muted } else { foreground })
+                .truncate()
+                .child(label)
+                .on_click(move |_, window, cx| {
+                    Self::pick_path_into(target.clone(), prompt, false, window, cx)
+                })
+                .into_any_element()
+        };
 
         let gid = game_id.clone();
         let title_for_dialog = game.title.clone();
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_dialog(cx, move |dialog, _window, cx| {
             let title_ok = title_input.clone();
             let original_ok = original_input.clone();
             let developer_ok = developer_input.clone();
@@ -361,12 +418,9 @@ impl LibraryView {
                                         "Score (0-10)",
                                         Input::new(&score_input).into_any_element(),
                                     ))
-                                    .child(field(
+                                    .child(field_top(
                                         "Description",
-                                        div()
-                                            .h(px(220.0))
-                                            .child(Textarea::new(&description_input))
-                                            .into_any_element(),
+                                        Textarea::new(&description_input).into_any_element(),
                                     )),
                             ),
                         )
@@ -376,61 +430,21 @@ impl LibraryView {
                                     .gap_2()
                                     .child(field(
                                         "Cover path",
-                                        h_flex()
-                                            .gap_2()
-                                            .child(
-                                                div()
-                                                    .flex_1()
-                                                    .min_w_0()
-                                                    .child(Input::new(&cover_input)),
-                                            )
-                                            .child(
-                                                Button::new("browse-cover")
-                                                    .label("Browse…")
-                                                    .outline()
-                                                    .on_click({
-                                                        let target = cover_input.clone();
-                                                        move |_, window, cx| {
-                                                            Self::pick_path_into(
-                                                                target.clone(),
-                                                                "Select cover image",
-                                                                false,
-                                                                window,
-                                                                cx,
-                                                            )
-                                                        }
-                                                    }),
-                                            )
-                                            .into_any_element(),
+                                        path_field(
+                                            cover_input.read(cx).value(),
+                                            "path-cover",
+                                            cover_input.clone(),
+                                            "Select cover image",
+                                        ),
                                     ))
                                     .child(field(
                                         "Banner path",
-                                        h_flex()
-                                            .gap_2()
-                                            .child(
-                                                div()
-                                                    .flex_1()
-                                                    .min_w_0()
-                                                    .child(Input::new(&banner_input)),
-                                            )
-                                            .child(
-                                                Button::new("browse-banner")
-                                                    .label("Browse…")
-                                                    .outline()
-                                                    .on_click({
-                                                        let target = banner_input.clone();
-                                                        move |_, window, cx| {
-                                                            Self::pick_path_into(
-                                                                target.clone(),
-                                                                "Select banner image",
-                                                                false,
-                                                                window,
-                                                                cx,
-                                                            )
-                                                        }
-                                                    }),
-                                            )
-                                            .into_any_element(),
+                                        path_field(
+                                            banner_input.read(cx).value(),
+                                            "path-banner",
+                                            banner_input.clone(),
+                                            "Select banner image",
+                                        ),
                                     )),
                             ),
                         )
