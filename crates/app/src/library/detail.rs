@@ -511,6 +511,19 @@ impl LibraryView {
             .child(div().flex_1().min_w_0().text_sm().child(shown))
     }
 
+    /// Vibrant chart palette for grouping bars by year / month blocks.
+    fn chart_palette(cx: &App) -> [Hsla; 6] {
+        let theme = cx.theme();
+        [
+            theme.primary,
+            theme.green,
+            theme.warning,
+            theme.magenta,
+            theme.cyan,
+            theme.red,
+        ]
+    }
+
     pub(super) fn render_record_tab(&self, game: &Game, cx: &App) -> Div {
         let Some(sessions) = self.history.get(&game.id) else {
             return empty_state(
@@ -643,6 +656,7 @@ impl LibraryView {
 
         let mut points: Vec<RecordChartPoint> = Vec::new();
         let mut group = 0usize;
+        let mut group_labels: Vec<String> = Vec::new();
         if by_month {
             let mut months: std::collections::BTreeMap<(i32, u32), i64> =
                 std::collections::BTreeMap::new();
@@ -651,11 +665,19 @@ impl LibraryView {
                     .entry((chrono::Datelike::year(date), chrono::Datelike::month(date)))
                     .or_insert(0) += secs;
             }
+            let mut last_year: Option<i32> = None;
             for ((year, month), secs) in months {
+                if last_year != Some(year) {
+                    if last_year.is_some() {
+                        group += 1;
+                    }
+                    group_labels.push(year.to_string());
+                    last_year = Some(year);
+                }
                 points.push(RecordChartPoint {
                     label: format!("{year}-{month:02}"),
                     minutes: secs as f64 / 60.0,
-                    group: 0,
+                    group,
                 });
             }
         } else {
@@ -666,12 +688,13 @@ impl LibraryView {
                     continue;
                 }
                 let month = (chrono::Datelike::year(date), chrono::Datelike::month(date));
-                if let Some(prev) = last_month
-                    && prev != month
-                {
-                    group = 1 - group;
+                if last_month != Some(month) {
+                    if last_month.is_some() {
+                        group += 1;
+                    }
+                    group_labels.push(format!("{:04}-{:02}", month.0, month.1));
+                    last_month = Some(month);
                 }
-                last_month = Some(month);
                 points.push(RecordChartPoint {
                     label: date.format("%m-%d").to_string(),
                     minutes: *secs as f64 / 60.0,
@@ -679,6 +702,33 @@ impl LibraryView {
                 });
             }
         }
+
+        let palette = Self::chart_palette(cx);
+        let legend: AnyElement = if group_labels.len() > 1 {
+            let mut row = h_flex().flex_wrap().items_center().gap_3();
+            for (ix, label) in group_labels.iter().enumerate() {
+                row = row.child(
+                    h_flex()
+                        .items_center()
+                        .gap_1p5()
+                        .child(
+                            div()
+                                .size(px(8.0))
+                                .rounded_full()
+                                .bg(palette[ix % palette.len()]),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(label.clone()),
+                        ),
+                );
+            }
+            row.into_any_element()
+        } else {
+            div().into_any_element()
+        };
 
         let mut filters = h_flex()
             .items_center()
@@ -734,8 +784,6 @@ impl LibraryView {
                 .child(message)
                 .into_any_element()
         } else {
-            let primary = cx.theme().primary;
-            let secondary = cx.theme().secondary;
             let settings = crate::settings::Settings::load();
             let bar_width = if by_month { 40.0 } else { 12.0 };
             let tick_labels = points.len().clamp(2, 12);
@@ -749,11 +797,7 @@ impl LibraryView {
                         .value(|point: &RecordChartPoint| point.minutes)
                         .label(|point: &RecordChartPoint| point.label.clone())
                         .fill(move |point: &RecordChartPoint, _, _, _| {
-                            if by_month || point.group == 0 {
-                                primary
-                            } else {
-                                secondary
-                            }
+                            palette[point.group % palette.len()]
                         })
                         .corner_radii(Corners::all(px(3.0)))
                         .max_band_width(px(bar_width))
@@ -798,6 +842,7 @@ impl LibraryView {
                             .to_string(),
                         ),
                 )
+                .child(legend)
                 .child(chart_body),
         );
 
