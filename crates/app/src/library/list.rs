@@ -482,18 +482,20 @@ impl LibraryView {
         let cid_drag = cid.clone();
         let cid_drop = cid;
         let mode_weak = cx.entity().downgrade();
+        let drag_hint =
+            drag_hint
+                .cursor_grab()
+                .on_drag(CollectionDrag(cid_drag), move |_, _, _, cx| {
+                    if let Some(view) = mode_weak.upgrade() {
+                        view.update(cx, |view, cx| view.start_collection_sort_mode(cx));
+                    }
+                    cx.new(|_| GameDragPreview {
+                        title: drag_title.clone(),
+                    })
+                });
         header
             .child(sort_menu)
             .child(drag_hint)
-            .cursor_grab()
-            .on_drag(CollectionDrag(cid_drag), move |_, _, _, cx| {
-                if let Some(view) = mode_weak.upgrade() {
-                    view.update(cx, |view, cx| view.start_collection_sort_mode(cx));
-                }
-                cx.new(|_| GameDragPreview {
-                    title: drag_title.clone(),
-                })
-            })
             .drag_over::<CollectionDrag>(move |style, _, _, _| {
                 style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
             })
