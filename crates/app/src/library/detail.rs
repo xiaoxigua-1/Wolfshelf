@@ -313,15 +313,17 @@ impl LibraryView {
                 .overflow_hidden()
                 .child(img(path).w_full().h_full().object_fit(ObjectFit::Cover))
                 .child(
+                    // Fade only the bottom of the banner so it meets the game
+                    // title below instead of leaving a long solid dark band.
                     div()
                         .absolute()
-                        .top_0()
+                        .bottom_0()
                         .left_0()
                         .w_full()
-                        .h_full()
+                        .h(px(190.0))
                         .bg(linear_gradient(
                             180.0,
-                            linear_color_stop(hsla(bg.h, bg.s, bg.l, 0.0), 0.45),
+                            linear_color_stop(hsla(bg.h, bg.s, bg.l, 0.0), 0.0),
                             linear_color_stop(hsla(bg.h, bg.s, bg.l, 1.0), 1.0),
                         )),
                 )
