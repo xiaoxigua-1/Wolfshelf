@@ -11,6 +11,8 @@ use gpui_kit::component::{
     ActiveTheme, Icon, IndexPath, Sizable as _, StyledExt,
     button::{Button, ButtonVariants as _},
     chart::BarChart,
+    calendar::Date,
+    date_picker::{DatePicker, DatePickerEvent, DatePickerState},
     group_box::GroupBox,
     h_flex,
     input::{Input, InputEvent, InputState},
@@ -101,8 +103,8 @@ pub struct LibraryView {
     record_start: String,
     record_end: String,
     record_min: String,
-    record_start_input: Entity<InputState>,
-    record_end_input: Entity<InputState>,
+    record_start_picker: Entity<DatePickerState>,
+    record_end_picker: Entity<DatePickerState>,
     record_min_input: Entity<InputState>,
     /// Guard against overlapping Wolf reconciliation requests.
     syncing: bool,
@@ -115,10 +117,10 @@ pub struct LibraryView {
 impl LibraryView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search games…"));
-        let record_start_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("From YYYY-MM-DD"));
-        let record_end_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("To YYYY-MM-DD"));
+        let record_start_picker =
+            cx.new(|cx| DatePickerState::new(window, cx).date_format("%Y-%m-%d"));
+        let record_end_picker =
+            cx.new(|cx| DatePickerState::new(window, cx).date_format("%Y-%m-%d"));
         let record_min_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("0"));
         let mut subscriptions = Vec::new();
@@ -128,18 +130,28 @@ impl LibraryView {
                 cx.notify();
             }
         }));
-        subscriptions.push(cx.subscribe(&record_start_input, |this, state, event, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.record_start = state.read(cx).value().to_string();
+        subscriptions.push(cx.subscribe(
+            &record_start_picker,
+            |this, _, event: &DatePickerEvent, cx| {
+                let DatePickerEvent::Change(value) = event;
+                this.record_start = value
+                    .start()
+                    .map(|dt| dt.strftime("%Y-%m-%d").to_string())
+                    .unwrap_or_default();
                 cx.notify();
-            }
-        }));
-        subscriptions.push(cx.subscribe(&record_end_input, |this, state, event, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.record_end = state.read(cx).value().to_string();
+            },
+        ));
+        subscriptions.push(cx.subscribe(
+            &record_end_picker,
+            |this, _, event: &DatePickerEvent, cx| {
+                let DatePickerEvent::Change(value) = event;
+                this.record_end = value
+                    .start()
+                    .map(|dt| dt.strftime("%Y-%m-%d").to_string())
+                    .unwrap_or_default();
                 cx.notify();
-            }
-        }));
+            },
+        ));
         subscriptions.push(cx.subscribe(&record_min_input, |this, state, event, cx| {
             if matches!(event, InputEvent::Change) {
                 this.record_min = state.read(cx).value().to_string();
@@ -159,8 +171,8 @@ impl LibraryView {
             record_start: String::new(),
             record_end: String::new(),
             record_min: String::new(),
-            record_start_input,
-            record_end_input,
+            record_start_picker,
+            record_end_picker,
             record_min_input,
             syncing: false,
             collapsed: HashSet::new(),
@@ -511,10 +523,10 @@ impl LibraryView {
         self.record_start.clear();
         self.record_end.clear();
         self.record_min.clear();
-        self.record_start_input
-            .update(cx, |state, cx| state.set_value("", window, cx));
-        self.record_end_input
-            .update(cx, |state, cx| state.set_value("", window, cx));
+        self.record_start_picker
+            .update(cx, |state, cx| state.set_date(Date::Single(None), window, cx));
+        self.record_end_picker
+            .update(cx, |state, cx| state.set_date(Date::Single(None), window, cx));
         self.record_min_input
             .update(cx, |state, cx| state.set_value("", window, cx));
         cx.notify();
@@ -2043,14 +2055,24 @@ impl LibraryView {
         let mut filters = h_flex()
             .items_center()
             .gap_2()
-            .child(Input::new(&self.record_start_input).w(px(140.0)))
+            .child(
+                DatePicker::new(&self.record_start_picker)
+                    .placeholder("From")
+                    .cleanable(true)
+                    .w(px(150.0)),
+            )
             .child(
                 div()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
                     .child("–"),
             )
-            .child(Input::new(&self.record_end_input).w(px(140.0)));
+            .child(
+                DatePicker::new(&self.record_end_picker)
+                    .placeholder("To")
+                    .cleanable(true)
+                    .w(px(150.0)),
+            );
         if !by_month {
             filters = filters
                 .child(div().w(px(1.0)).h(px(22.0)).bg(cx.theme().border))
