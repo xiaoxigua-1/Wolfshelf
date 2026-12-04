@@ -8,7 +8,7 @@ use std::time::Duration;
 use crate::data::{self, Game, PlayStatus};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    ActiveTheme, Icon, IndexPath, Sizable as _, StyledExt,
+    ActiveTheme, Icon, Sizable as _, StyledExt,
     button::{Button, ButtonVariants as _},
     chart::BarChart,
     calendar::Date,
@@ -17,7 +17,6 @@ use gpui_kit::component::{
     h_flex,
     input::{Input, InputEvent, InputState, Textarea, TextareaState},
     dialog::DialogButtonProps,
-    select::{Select, SelectState},
     scroll::ScrollableElement as _,
     WindowExt as _,
     menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
@@ -221,6 +220,34 @@ impl LibraryView {
         cx.notify();
     }
 
+    /// Open the native picker and write the chosen path into `target`.
+    fn pick_path_into(
+        target: Entity<InputState>,
+        prompt: &'static str,
+        directories: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: !directories,
+            directories,
+            multiple: false,
+            prompt: Some(prompt.into()),
+        });
+        let handle = window.window_handle();
+        cx.spawn(async move |cx| {
+            let Ok(Ok(Some(paths))) = receiver.await else {
+                return;
+            };
+            let Some(path) = paths.first() else { return };
+            let value = path.to_string_lossy().to_string();
+            let _ = cx.update_window(handle, move |_, window, cx| {
+                target.update(cx, |state, cx| state.set_value(value, window, cx));
+            });
+        })
+        .detach();
+    }
+
     /// vnite-style Properties dialog: edit metadata, media paths and launch
     /// settings (including the executable) in one form. Metadata is editable
     /// even when scraping returned nothing.
@@ -235,8 +262,13 @@ impl LibraryView {
             cx.new(|cx| InputState::new(window, cx).default_value(game.original_name.clone()));
         let developer_input =
             cx.new(|cx| InputState::new(window, cx).default_value(game.developer.clone()));
-        let release_input =
-            cx.new(|cx| InputState::new(window, cx).default_value(game.release_date.clone()));
+        let release_input = cx.new(|cx| {
+            let mut state = DatePickerState::new(window, cx).date_format("%Y-%m-%d");
+            if let Ok(date) = game.release_date.parse::<jiff::civil::Date>() {
+                state.set_date(Date::Single(Some(date)), window, cx);
+            }
+            state
+        });
         let tags_input =
             cx.new(|cx| InputState::new(window, cx).default_value(game.tags.join(", ")));
         let score_input =
@@ -250,27 +282,10 @@ impl LibraryView {
         let description_input =
             cx.new(|cx| TextareaState::new(window, cx).default_value(game.description.clone()));
 
-        let status_options: Vec<String> =
-            PlayStatus::ALL.iter().map(|s| s.to_string()).collect();
-        let status_selected = status_options
-            .iter()
-            .position(|s| *s == game.status.to_string())
-            .map(IndexPath::new);
-        let status_select =
-            cx.new(|cx| SelectState::new(status_options, status_selected, window, cx));
-
-        let mut exe_options = vec!["Auto-detect".to_string()];
-        exe_options.extend(crate::exe::list_exes(std::path::Path::new(&game.dir_path)));
-        if !game.exe_path.is_empty() && !exe_options.iter().any(|o| o == &game.exe_path) {
-            exe_options.push(game.exe_path.clone());
-        }
-        let exe_selected = exe_options
-            .iter()
-            .position(|o| {
-                o == &game.exe_path || (game.exe_path.is_empty() && o == "Auto-detect")
-            })
-            .map(IndexPath::new);
-        let exe_select = cx.new(|cx| SelectState::new(exe_options, exe_selected, window, cx));
+        let exe_input =
+            cx.new(|cx| InputState::new(window, cx).default_value(game.exe_path.clone()));
+        let release_original = game.release_date.clone();
+        let release_was_parsable = game.release_date.parse::<jiff::civil::Date>().is_ok();
 
         let muted = cx.theme().muted_foreground;
         let field = move |label: &'static str, el: AnyElement| {
@@ -291,9 +306,6 @@ impl LibraryView {
         let gid = game_id.clone();
         let title_for_dialog = game.title.clone();
         window.open_dialog(cx, move |dialog, _, _| {
-            let dir_auto = dir_input.clone();
-            let exe_auto = exe_select.clone();
-
             let title_ok = title_input.clone();
             let original_ok = original_input.clone();
             let developer_ok = developer_input.clone();
@@ -304,9 +316,10 @@ impl LibraryView {
             let cover_ok = cover_input.clone();
             let banner_ok = banner_input.clone();
             let description_ok = description_input.clone();
-            let status_ok = status_select.clone();
-            let exe_ok = exe_select.clone();
+            let exe_ok = exe_input.clone();
             let gid_ok = gid.clone();
+            let release_original = release_original.clone();
+            let release_was_parsable = release_was_parsable;
 
             dialog
                 .title(format!("Properties — {title_for_dialog}"))
@@ -335,7 +348,10 @@ impl LibraryView {
                                     ))
                                     .child(field(
                                         "Release date",
-                                        Input::new(&release_input).into_any_element(),
+                                        DatePicker::new(&release_input)
+                                            .placeholder("YYYY-MM-DD")
+                                            .cleanable(true)
+                                            .into_any_element(),
                                     ))
                                     .child(field(
                                         "Tags",
@@ -346,13 +362,9 @@ impl LibraryView {
                                         Input::new(&score_input).into_any_element(),
                                     ))
                                     .child(field(
-                                        "Status",
-                                        Select::new(&status_select).into_any_element(),
-                                    ))
-                                    .child(field(
                                         "Description",
                                         div()
-                                            .h(px(120.0))
+                                            .h(px(220.0))
                                             .child(Textarea::new(&description_input))
                                             .into_any_element(),
                                     )),
@@ -364,11 +376,61 @@ impl LibraryView {
                                     .gap_2()
                                     .child(field(
                                         "Cover path",
-                                        Input::new(&cover_input).into_any_element(),
+                                        h_flex()
+                                            .gap_2()
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .child(Input::new(&cover_input)),
+                                            )
+                                            .child(
+                                                Button::new("browse-cover")
+                                                    .label("Browse…")
+                                                    .outline()
+                                                    .on_click({
+                                                        let target = cover_input.clone();
+                                                        move |_, window, cx| {
+                                                            Self::pick_path_into(
+                                                                target.clone(),
+                                                                "Select cover image",
+                                                                false,
+                                                                window,
+                                                                cx,
+                                                            )
+                                                        }
+                                                    }),
+                                            )
+                                            .into_any_element(),
                                     ))
                                     .child(field(
                                         "Banner path",
-                                        Input::new(&banner_input).into_any_element(),
+                                        h_flex()
+                                            .gap_2()
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .child(Input::new(&banner_input)),
+                                            )
+                                            .child(
+                                                Button::new("browse-banner")
+                                                    .label("Browse…")
+                                                    .outline()
+                                                    .on_click({
+                                                        let target = banner_input.clone();
+                                                        move |_, window, cx| {
+                                                            Self::pick_path_into(
+                                                                target.clone(),
+                                                                "Select banner image",
+                                                                false,
+                                                                window,
+                                                                cx,
+                                                            )
+                                                        }
+                                                    }),
+                                            )
+                                            .into_any_element(),
                                     )),
                             ),
                         )
@@ -382,34 +444,7 @@ impl LibraryView {
                                     ))
                                     .child(field(
                                         "Executable",
-                                        h_flex()
-                                            .gap_2()
-                                            .child(
-                                                div()
-                                                    .flex_1()
-                                                    .min_w_0()
-                                                    .child(Select::new(&exe_select)),
-                                            )
-                                            .child(
-                                                Button::new("exe-detect")
-                                                    .label("Detect")
-                                                    .outline()
-                                                    .on_click(move |_, window, cx| {
-                                                        let dir = dir_auto
-                                                            .read(cx)
-                                                            .value()
-                                                            .to_string();
-                                                        let mut options =
-                                                            vec!["Auto-detect".to_string()];
-                                                        options.extend(crate::exe::list_exes(
-                                                            std::path::Path::new(&dir),
-                                                        ));
-                                                        exe_auto.update(cx, |state, cx| {
-                                                            state.set_items(options, window, cx)
-                                                        });
-                                                    }),
-                                            )
-                                            .into_any_element(),
+                                        Input::new(&exe_input).into_any_element(),
                                     )),
                             ),
                         ),
@@ -431,7 +466,19 @@ impl LibraryView {
                     };
                     game.original_name = original_ok.read(cx).value().trim().to_string();
                     game.developer = developer_ok.read(cx).value().trim().to_string();
-                    game.release_date = release_ok.read(cx).value().trim().to_string();
+                    let release = release_ok
+                        .read(cx)
+                        .date()
+                        .start()
+                        .map(|date| date.strftime("%Y-%m-%d").to_string())
+                        .unwrap_or_default();
+                    game.release_date =
+                        if release.is_empty() && !release_was_parsable && !release_original.is_empty()
+                        {
+                            release_original.clone()
+                        } else {
+                            release
+                        };
                     game.tags = tags_ok
                         .read(cx)
                         .value()
@@ -447,26 +494,11 @@ impl LibraryView {
                         .parse::<u8>()
                         .unwrap_or(game.score)
                         .min(10);
-                    game.status = status_ok
-                        .read(cx)
-                        .selected_value()
-                        .and_then(|value| value.parse::<PlayStatus>().ok())
-                        .unwrap_or(game.status);
                     game.description = description_ok.read(cx).value().to_string();
                     game.dir_path = dir_ok.read(cx).value().trim().to_string();
                     game.cover_path = cover_ok.read(cx).value().trim().to_string();
                     game.banner_path = banner_ok.read(cx).value().trim().to_string();
-                    let exe_choice = exe_ok
-                        .read(cx)
-                        .selected_value()
-                        .cloned()
-                        .unwrap_or_default();
-                    game.exe_path = if exe_choice.is_empty() || exe_choice == "Auto-detect" {
-                        crate::exe::find_best_exe(std::path::Path::new(&game.dir_path))
-                            .unwrap_or_default()
-                    } else {
-                        exe_choice
-                    };
+                    game.exe_path = exe_ok.read(cx).value().trim().to_string();
 
                     data::GameLibrary::replace(cx, game.clone());
                     let pool = cx.global::<crate::db::Database>().0.clone();
