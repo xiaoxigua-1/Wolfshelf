@@ -2,4 +2,7 @@
 set -e
 
 source /opt/gow/launch-comp.sh
-launcher umu-run $TARGET_EXE
+
+cd $(dirname $TARGET_EXE)
+
+launcher umu-run $(basename $TARGET_EXE)
