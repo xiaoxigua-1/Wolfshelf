@@ -1,7 +1,9 @@
 //! Properties dialog, collection prompts, and context menus.
 
 use super::*;
+use crate::app::menu_item;
 use crate::data::{self, Game};
+use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme,
     button::Button,
@@ -12,6 +14,7 @@ use gpui_kit::component::{
     h_flex,
     input::{Input, InputState, Textarea, TextareaState},
     menu::{PopupMenu, PopupMenuItem},
+    popover::Popover,
     switch::Switch,
     v_flex,
 };
@@ -163,6 +166,27 @@ impl LibraryView {
         let exe_input =
             cx.new(|cx| InputState::new(window, cx).default_value(game.exe_path.clone()));
         let debug_log = std::rc::Rc::new(std::cell::Cell::new(game.debug_log));
+        let proton_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(game.proton_version.clone())
+                .placeholder(t!("properties.proton_placeholder"))
+        });
+        let proton_versions = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let proton_loaded = std::rc::Rc::new(std::cell::Cell::new(false));
+        let versions_for_fetch = proton_versions.clone();
+        let loaded_for_fetch = proton_loaded.clone();
+        let fetch_handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            let fetched = cx
+                .background_spawn(async { crate::proton::ge_proton_versions().await })
+                .await;
+            loaded_for_fetch.set(true);
+            versions_for_fetch.borrow_mut().extend(fetched);
+            let _ = cx.update_window(fetch_handle, |_, _, cx| {
+                let _ = this.update(cx, |_, cx| cx.notify());
+            });
+        })
+        .detach();
         let release_original = game.release_date.clone();
         let release_was_parsable = game.release_date.parse::<jiff::civil::Date>().is_ok();
 
@@ -212,6 +236,70 @@ impl LibraryView {
             let description_ok = description_input.clone();
             let exe_ok = exe_input.clone();
             let debug_ok = debug_log.clone();
+            let proton_ok = proton_input.clone();
+            let proton_menu_id = format!("proton-menu-{gid}");
+            let proton_btn_id = format!("proton-menu-btn-{gid}");
+            let proton_gid = gid.clone();
+            let proton_menu = Popover::new(SharedString::from(proton_menu_id))
+                .trigger(
+                    Button::new(SharedString::from(proton_btn_id))
+                        .ghost()
+                        .icon(IconName::ChevronDown)
+                        .tooltip(t!("properties.proton_select").to_string()),
+                )
+                .content({
+                    let input = proton_input.clone();
+                    let versions = proton_versions.clone();
+                    let loaded = proton_loaded.clone();
+                    move |_, _, cx| {
+                        let popover = cx.entity();
+                        let mut menu = v_flex()
+                            .min_w(px(220.0))
+                            .max_h(px(300.0))
+                            .gap_1()
+                            .overflow_y_scrollbar();
+                        let latest_input = input.clone();
+                        let latest_popover = popover.clone();
+                        menu = menu.child(menu_item(
+                            SharedString::from(format!("proton-latest-{proton_gid}")),
+                            t!("properties.proton_latest"),
+                            cx,
+                            move |window, cx| {
+                                latest_input
+                                    .update(cx, |s, cx| s.set_value("GE-Proton", window, cx));
+                                latest_popover.update(cx, |state, cx| state.dismiss(window, cx));
+                            },
+                        ));
+                        let list = versions.borrow().clone();
+                        if list.is_empty() {
+                            menu = menu.child(div().px_2().py_1().text_xs().opacity(0.6).child(
+                                if loaded.get() {
+                                    t!("properties.proton_unavailable")
+                                } else {
+                                    t!("properties.proton_loading")
+                                },
+                            ));
+                        } else {
+                            for version in list {
+                                let input = input.clone();
+                                let popover = popover.clone();
+                                let value = version.clone();
+                                menu = menu.child(menu_item(
+                                    SharedString::from(format!("proton-{version}")),
+                                    version,
+                                    cx,
+                                    move |window, cx| {
+                                        input.update(cx, |s, cx| {
+                                            s.set_value(value.clone(), window, cx)
+                                        });
+                                        popover.update(cx, |state, cx| state.dismiss(window, cx));
+                                    },
+                                ));
+                            }
+                        }
+                        menu
+                    }
+                });
             let gid_ok = gid.clone();
             let release_original = release_original.clone();
             let release_was_parsable = release_was_parsable;
@@ -357,6 +445,21 @@ impl LibraryView {
                                             },
                                         ),
                                     ))
+                                    .child(field(
+                                        t!("properties.proton_version").to_string(),
+                                        h_flex()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .gap_2()
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .child(Input::new(&proton_input)),
+                                            )
+                                            .child(proton_menu)
+                                            .into_any_element(),
+                                    ))
                                     .child(
                                         h_flex()
                                             .items_center()
@@ -455,6 +558,7 @@ impl LibraryView {
                     game.cover_path = cover_ok.read(cx).value().trim().to_string();
                     game.banner_path = banner_ok.read(cx).value().trim().to_string();
                     game.exe_path = exe_ok.read(cx).value().trim().to_string();
+                    game.proton_version = proton_ok.read(cx).value().trim().to_string();
                     game.debug_log = debug_ok.get();
 
                     data::GameLibrary::replace(cx, game.clone());

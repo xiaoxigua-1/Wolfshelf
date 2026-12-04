@@ -72,6 +72,8 @@ pub struct Game {
     pub banner_path: String,
     /// Enable Proton debug logging (PROTON_LOG / PROTON_LOG_DIR) for this game.
     pub debug_log: bool,
+    /// umu-launcher PROTONPATH value (version name or path); empty = GE-Proton.
+    pub proton_version: String,
 }
 
 /// User-defined collection (mirrors vnite's `gameCollectionDoc` at the model
@@ -324,6 +326,7 @@ pub fn game_from_dlsite(
         cover_path: String::new(),
         banner_path: String::new(),
         debug_log: false,
+        proton_version: String::new(),
     }
 }
 
@@ -348,6 +351,7 @@ pub fn local_game(id: String, title: String) -> Game {
         cover_path: String::new(),
         banner_path: String::new(),
         debug_log: false,
+        proton_version: String::new(),
     }
 }
 

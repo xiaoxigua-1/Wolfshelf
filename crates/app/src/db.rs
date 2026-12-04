@@ -66,7 +66,8 @@ pub async fn open() -> Result<SqlitePool, sqlx::Error> {
             source TEXT NOT NULL DEFAULT '',
             cover_path TEXT NOT NULL DEFAULT '',
             banner_path TEXT NOT NULL DEFAULT '',
-            debug_log INTEGER NOT NULL DEFAULT 0
+            debug_log INTEGER NOT NULL DEFAULT 0,
+            proton_version TEXT NOT NULL DEFAULT ''
         )",
     )
     .execute(&migrate)
@@ -132,6 +133,10 @@ pub async fn open() -> Result<SqlitePool, sqlx::Error> {
     let _ = sqlx::query("ALTER TABLE games ADD COLUMN debug_log INTEGER NOT NULL DEFAULT 0")
         .execute(&migrate)
         .await;
+    // Migration: per-game Proton version (umu PROTONPATH).
+    let _ = sqlx::query("ALTER TABLE games ADD COLUMN proton_version TEXT NOT NULL DEFAULT ''")
+        .execute(&migrate)
+        .await;
     // Purge leftover preset/demo games (source = "Mock") from earlier seeding runs.
     sqlx::query("DELETE FROM games WHERE source = 'Mock'")
         .execute(&migrate)
@@ -172,6 +177,7 @@ fn row_to_game(row: &sqlx::sqlite::SqliteRow) -> Game {
         cover_path: row.try_get("cover_path").unwrap_or_default(),
         banner_path: row.try_get("banner_path").unwrap_or_default(),
         debug_log: row.try_get::<i64, _>("debug_log").unwrap_or(0) != 0,
+        proton_version: row.try_get("proton_version").unwrap_or_default(),
     }
 }
 
@@ -187,8 +193,8 @@ pub async fn upsert_game(pool: &SqlitePool, game: &Game) -> Result<(), sqlx::Err
     let tags = serde_json::to_string(&game.tags).unwrap_or_else(|_| "[]".into());
     sqlx::query(
         "INSERT INTO games (id, title, original_name, developer, release_date, description,
-            tags, status, score, playtime_secs, last_played, poster_hue, dir_path, exe_path, source, cover_path, banner_path, debug_log)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)
+            tags, status, score, playtime_secs, last_played, poster_hue, dir_path, exe_path, source, cover_path, banner_path, debug_log, proton_version)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)
          ON CONFLICT(id) DO UPDATE SET
             title=excluded.title, original_name=excluded.original_name,
             developer=excluded.developer, release_date=excluded.release_date,
@@ -198,7 +204,8 @@ pub async fn upsert_game(pool: &SqlitePool, game: &Game) -> Result<(), sqlx::Err
             source=excluded.source,
             cover_path=excluded.cover_path,
             banner_path=excluded.banner_path,
-            debug_log=excluded.debug_log",
+            debug_log=excluded.debug_log,
+            proton_version=excluded.proton_version",
     )
     .bind(&game.id)
     .bind(&game.title)
@@ -218,6 +225,7 @@ pub async fn upsert_game(pool: &SqlitePool, game: &Game) -> Result<(), sqlx::Err
     .bind(&game.cover_path)
     .bind(&game.banner_path)
     .bind(game.debug_log as i64)
+    .bind(&game.proton_version)
     .execute(pool)
     .await?;
     Ok(())
@@ -533,7 +541,7 @@ mod tests {
             .await
             .unwrap();
         // Reuse the schema by opening against a temp file is overkill; inline here.
-        sqlx::query("CREATE TABLE games (id TEXT PRIMARY KEY, title TEXT NOT NULL, original_name TEXT NOT NULL DEFAULT '', developer TEXT NOT NULL DEFAULT '', release_date TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'Unplayed', score INTEGER NOT NULL DEFAULT 0, playtime_secs INTEGER NOT NULL DEFAULT 0, last_played TEXT NOT NULL DEFAULT '—', poster_hue REAL NOT NULL DEFAULT 0, dir_path TEXT NOT NULL DEFAULT '', exe_path TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '', cover_path TEXT NOT NULL DEFAULT '', banner_path TEXT NOT NULL DEFAULT '', debug_log INTEGER NOT NULL DEFAULT 0)").execute(&pool).await.unwrap();
+        sqlx::query("CREATE TABLE games (id TEXT PRIMARY KEY, title TEXT NOT NULL, original_name TEXT NOT NULL DEFAULT '', developer TEXT NOT NULL DEFAULT '', release_date TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'Unplayed', score INTEGER NOT NULL DEFAULT 0, playtime_secs INTEGER NOT NULL DEFAULT 0, last_played TEXT NOT NULL DEFAULT '—', poster_hue REAL NOT NULL DEFAULT 0, dir_path TEXT NOT NULL DEFAULT '', exe_path TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '', cover_path TEXT NOT NULL DEFAULT '', banner_path TEXT NOT NULL DEFAULT '', debug_log INTEGER NOT NULL DEFAULT 0, proton_version TEXT NOT NULL DEFAULT '')").execute(&pool).await.unwrap();
         sqlx::query("CREATE TABLE play_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, game_id TEXT NOT NULL, started_at TEXT NOT NULL, ended_at TEXT NOT NULL DEFAULT '', duration_secs INTEGER NOT NULL DEFAULT 0)").execute(&pool).await.unwrap();
         sqlx::query("CREATE TABLE collections (id TEXT PRIMARY KEY, name TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0, sort_by TEXT NOT NULL DEFAULT 'name')").execute(&pool).await.unwrap();
         sqlx::query("CREATE TABLE game_collections (game_id TEXT NOT NULL, collection_id TEXT NOT NULL, PRIMARY KEY (game_id, collection_id))").execute(&pool).await.unwrap();
@@ -550,6 +558,7 @@ mod tests {
             game.dir_path = "/games/test".into();
             game.source = "Steam".into();
             game.debug_log = true;
+            game.proton_version = "GE-Proton9-27".into();
             upsert_game(&pool, &game).await.unwrap();
             let loaded = load_games(&pool).await.unwrap();
             assert_eq!(loaded.len(), 1);
@@ -559,6 +568,7 @@ mod tests {
             assert_eq!(loaded[0].dir_path, "/games/test");
             assert_eq!(loaded[0].source, "Steam");
             assert!(loaded[0].debug_log);
+            assert_eq!(loaded[0].proton_version, "GE-Proton9-27");
             // Upsert again updates, not duplicates.
             game.title = "Renamed".into();
             upsert_game(&pool, &game).await.unwrap();
