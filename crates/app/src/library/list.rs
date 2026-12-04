@@ -839,6 +839,21 @@ impl LibraryView {
         }
 
         let filter_count = filters.len();
+        // Estimate label width so the popover grows with its content while still
+        // fitting three columns; very long labels are ellipsized instead of wrapped.
+        let text_width = |s: &str| {
+            s.chars()
+                .map(|c| if c.is_ascii() { 7.5 } else { 14.0 })
+                .sum::<f32>()
+        };
+        let max_value_width = developers
+            .iter()
+            .chain(sources.iter())
+            .chain(tags.iter())
+            .map(|v| text_width(v))
+            .fold(0.0, f32::max);
+        let item_width = (max_value_width + 36.0).clamp(120.0, 258.0);
+        let panel_width = item_width * 3.0 + 44.0;
         let weak_filter = this.clone();
         let filter_menu = Popover::new("nav-filter-menu")
             .trigger(
@@ -854,7 +869,7 @@ impl LibraryView {
             )
             .content(move |_, _, cx| {
                 let mut menu = v_flex()
-                    .w(px(420.0))
+                    .w(px(panel_width))
                     .max_h(px(420.0))
                     .gap_2()
                     .p_2()
@@ -922,13 +937,27 @@ impl LibraryView {
                             value: value.clone(),
                         };
                         let checked = filters.iter().any(|f| f == &game_filter);
+                        let mut cell = div()
+                            .id(SharedString::from(format!(
+                                "nav-filter-cell-{}-{ix}-{value}",
+                                field.id_part()
+                            )))
+                            .w(px(item_width))
+                            .min_w_0();
+                        if text_width(value) + 36.0 > item_width {
+                            let tip = value.clone();
+                            cell = cell.tooltip(move |window, cx| {
+                                Tooltip::new(tip.clone()).build(window, cx)
+                            });
+                        }
                         group = group.child(
-                            div().w(px(128.0)).min_w_0().child(
+                            cell.child(
                                 Checkbox::new(SharedString::from(format!(
                                     "nav-filter-{}-{ix}-{value}",
                                     field.id_part()
                                 )))
-                                .label(value.clone())
+                                .accessibility_label(SharedString::from(value.clone()))
+                                .child(div().flex_1().min_w_0().truncate().child(value.clone()))
                                 .checked(checked)
                                 .on_change(
                                     move |checked: &bool, _, cx| {
