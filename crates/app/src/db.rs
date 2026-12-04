@@ -462,6 +462,26 @@ pub async fn sessions_for_game(
         .collect())
 }
 
+/// All completed sessions (for the time-series reports).
+pub async fn all_sessions(pool: &SqlitePool) -> Result<Vec<PlaySession>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT id, game_id, started_at, ended_at, duration_secs FROM play_sessions
+         WHERE ended_at != '' ORDER BY started_at",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| PlaySession {
+            id: r.try_get("id").unwrap_or(0),
+            game_id: r.try_get("game_id").unwrap_or_default(),
+            started_at: r.try_get("started_at").unwrap_or_default(),
+            ended_at: r.try_get("ended_at").unwrap_or_default(),
+            duration_secs: r.try_get("duration_secs").unwrap_or(0),
+        })
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -185,6 +185,9 @@ impl WolfshelfApp {
         self.back.push(self.page);
         self.forward.clear();
         self.page = page;
+        if page == Page::Record {
+            self.record.update(cx, |view, cx| view.reload(cx));
+        }
         cx.notify();
     }
 
