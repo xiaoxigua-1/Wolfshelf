@@ -25,7 +25,6 @@ pub struct ConfigView {
     bangumi_token: Entity<InputState>,
     wolf_api_url: Entity<InputState>,
     wolf_socket: Entity<InputState>,
-    wolf_session_id: Entity<InputState>,
     wolf_image: Entity<InputState>,
     language: Entity<SelectState<Vec<String>>>,
     theme_css: Entity<TextareaState>,
@@ -68,11 +67,6 @@ impl ConfigView {
                 .placeholder("${XDG_RUNTIME_DIR}/wolf/wolf.sock")
                 .default_value(settings.wolf_socket.clone())
         });
-        let wolf_session_id = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("Defaults to WOLF_SESSION_ID")
-                .default_value(settings.wolf_session_id.clone())
-        });
         let wolf_image = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("Leave empty until a galgame image exists")
@@ -90,7 +84,6 @@ impl ConfigView {
             bangumi_token,
             wolf_api_url,
             wolf_socket,
-            wolf_session_id,
             wolf_image,
             language,
             theme_css,
@@ -109,7 +102,6 @@ impl ConfigView {
         self.settings.bangumi_token = self.bangumi_token.read(cx).value().trim().to_string();
         self.settings.wolf_api_url = self.wolf_api_url.read(cx).value().trim().to_string();
         self.settings.wolf_socket = self.wolf_socket.read(cx).value().trim().to_string();
-        self.settings.wolf_session_id = self.wolf_session_id.read(cx).value().trim().to_string();
         self.settings.wolf_image = self.wolf_image.read(cx).value().trim().to_string();
         self.settings.save();
     }
@@ -341,14 +333,6 @@ impl Render for ConfigView {
                             div()
                                 .w(px(300.0))
                                 .child(Input::new(&self.wolf_api_url).cleanable(true)),
-                            cx,
-                        ))
-                        .child(self.row(
-                            "Session ID",
-                            "Stream session to launch games in — empty uses WOLF_SESSION_ID",
-                            div()
-                                .w(px(300.0))
-                                .child(Input::new(&self.wolf_session_id).cleanable(true)),
                             cx,
                         ))
                         .child(self.row(

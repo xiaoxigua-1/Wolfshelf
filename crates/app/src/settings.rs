@@ -26,8 +26,6 @@ pub struct Settings {
     pub wolf_api_url: String,
     /// Path to Wolf's UNIX socket (empty → `$XDG_RUNTIME_DIR/wolf/wolf.sock`).
     pub wolf_socket: String,
-    /// Wolf stream session id; empty falls back to the `WOLF_SESSION_ID` env var.
-    pub wolf_session_id: String,
     /// Docker image used to launch games; left empty until a galgame image exists.
     pub wolf_image: String,
 }
@@ -46,7 +44,6 @@ impl Default for Settings {
             default_source: "DLsite".to_string(),
             wolf_api_url: "http://127.0.0.1:47989".to_string(),
             wolf_socket: String::new(),
-            wolf_session_id: String::new(),
             wolf_image: String::new(),
         }
     }

@@ -22,8 +22,6 @@ pub enum WolfError {
     MissingImage,
     #[error("launch image is not available to Wolf: {0}")]
     ImageUnavailable(String),
-    #[error("no Wolf session id (set it in Settings → Wolf or via WOLF_SESSION_ID)")]
-    MissingSession,
     #[error("no active Wolf session found")]
     NoSession,
     #[error("game is not running (no matching Wolf lobby)")]
@@ -42,10 +40,9 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
         return Err(WolfError::MissingImage);
     }
 
-    let session_id = resolve_session_id(settings);
-    if session_id.is_empty() {
-        return Err(WolfError::MissingSession);
-    }
+    // Wolf injects `WOLF_SESSION_ID` into the app's container (the Moonlight
+    // session id). Fall back to the first active session when not set.
+    let configured_session = resolve_session_id();
 
     let client = build_client(settings)?;
     // Avoid triggering Wolf's error path (which crashes when `container create`
@@ -59,8 +56,16 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
     let sessions = client.list_sessions().await?;
     let session = sessions
         .iter()
-        .find(|s| s.client_id.as_deref() == Some(session_id.as_str()))
+        .find(|s| {
+            !configured_session.is_empty()
+                && s.client_id.as_deref() == Some(configured_session.as_str())
+        })
         .or_else(|| sessions.first())
+        .ok_or(WolfError::NoSession)?;
+    let moonlight_session_id = session
+        .client_id
+        .clone()
+        .filter(|id| !id.is_empty())
         .ok_or(WolfError::NoSession)?;
 
     let profile_id = client
@@ -148,7 +153,7 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
     client
         .join_lobby(&JoinLobbyEvent {
             lobby_id,
-            moonlight_session_id: session_id,
+            moonlight_session_id,
             pin: None,
         })
         .await?;
@@ -158,7 +163,7 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
 /// Re-join the running lobby for a game with the current stream session (used
 /// after the Moonlight client reconnects).
 pub async fn reconnect_game(settings: &Settings, game: &Game) -> Result<(), WolfError> {
-    let configured = resolve_session_id(settings);
+    let configured = resolve_session_id();
     let client = build_client(settings)?;
     let name = runner_name(&game.id);
     let lobby = client
@@ -274,11 +279,10 @@ fn api_base(settings: &Settings) -> String {
     base.trim_end_matches('/').to_string()
 }
 
-fn resolve_session_id(settings: &Settings) -> String {
-    let configured = settings.wolf_session_id.trim();
-    if !configured.is_empty() {
-        return configured.to_string();
-    }
+/// The Moonlight session id Wolf injects into the app's container as
+/// `WOLF_SESSION_ID`. Empty when the app isn't running under Wolf, in which
+/// case callers fall back to the first active session.
+fn resolve_session_id() -> String {
     std::env::var("WOLF_SESSION_ID")
         .unwrap_or_default()
         .trim()
