@@ -385,6 +385,7 @@ impl LibraryView {
                     v_flex()
                         .w_full()
                         .gap_4()
+                        .pr_3()
                         .max_h(px(540.0))
                         .overflow_y_scrollbar()
                         .child(
