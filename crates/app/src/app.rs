@@ -221,7 +221,12 @@ impl WolfshelfApp {
             .icon(icon)
             .tooltip(tooltip)
             .toggled(self.page == page)
-            .on_click(cx.listener(move |this, _, _, cx| this.navigate(page, cx)))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.navigate(page, cx);
+                if page == Page::Library {
+                    this.library.update(cx, |lib, cx| lib.go_home(cx));
+                }
+            }))
     }
 
     fn render_sidebar(&self, cx: &mut Context<Self>) -> Div {

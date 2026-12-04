@@ -244,6 +244,9 @@ impl LibraryView {
 
     pub fn go_home(&mut self, cx: &mut Context<Self>) {
         self.selected = None;
+        self.selecting = false;
+        self.selection.clear();
+        self.selection_anchor = None;
         cx.notify();
     }
 
