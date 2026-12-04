@@ -272,6 +272,17 @@ impl LibraryView {
                                 latest_popover.update(cx, |state, cx| state.dismiss(window, cx));
                             },
                         ));
+                        let umu_input = input.clone();
+                        let umu_popover = popover.clone();
+                        menu = menu.child(menu_item(
+                            SharedString::from(format!("proton-umu-{proton_gid}")),
+                            t!("properties.proton_umu"),
+                            cx,
+                            move |window, cx| {
+                                umu_input.update(cx, |s, cx| s.set_value("UMU-Proton", window, cx));
+                                umu_popover.update(cx, |state, cx| state.dismiss(window, cx));
+                            },
+                        ));
                         let list = versions.borrow().clone();
                         if list.is_empty() {
                             menu = menu.child(div().px_2().py_1().text_xs().opacity(0.6).child(
