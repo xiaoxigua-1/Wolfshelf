@@ -890,11 +890,24 @@ impl LibraryView {
                         continue;
                     }
                     menu = menu.child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(field.label()),
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .pt_1()
+                            .child(
+                                div()
+                                    .w(px(3.0))
+                                    .h(px(12.0))
+                                    .rounded_full()
+                                    .bg(cx.theme().primary),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .text_color(cx.theme().foreground)
+                                    .child(field.label()),
+                            ),
                     );
                     let mut group = div()
                         .w_full()
