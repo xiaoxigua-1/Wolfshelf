@@ -206,8 +206,9 @@ pub struct LibraryView {
     collection_sort_order: Vec<String>,
     /// Collection currently being dragged in sort mode.
     collection_sort_dragging: Option<String>,
-    /// Target of the last live hover reorder, so dropping there is a no-op.
-    collection_sort_last_move: Option<String>,
+    /// Last hovered (target id, insert-after) so repeated moves are ignored.
+    collection_sort_hover: Option<(String, bool)>,
+    collection_sort_scroll: ScrollHandle,
     showcase_scroll: ScrollHandle,
     list_scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
@@ -281,7 +282,8 @@ impl LibraryView {
             collection_sort_mode: false,
             collection_sort_order: Vec::new(),
             collection_sort_dragging: None,
-            collection_sort_last_move: None,
+            collection_sort_hover: None,
+            collection_sort_scroll: ScrollHandle::new(),
             showcase_scroll: ScrollHandle::new(),
             list_scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,

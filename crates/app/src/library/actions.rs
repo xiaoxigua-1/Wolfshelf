@@ -635,7 +635,7 @@ impl LibraryView {
             .map(|c| c.id.clone())
             .collect();
         self.collection_sort_dragging = None;
-        self.collection_sort_last_move = None;
+        self.collection_sort_hover = None;
         self.collection_sort_mode = true;
         cx.notify();
     }
@@ -671,15 +671,18 @@ impl LibraryView {
         cx.notify();
     }
 
-    /// Live reorder while dragging over a row. The last target is remembered
-    /// so rows shifting under a stationary cursor do not reorder back and forth.
-    pub(super) fn hover_collection_sort(
+    /// Live reorder: insert the dragged collection before/after the hovered
+    /// row based on which half of the row the pointer is over.
+    pub(super) fn live_reorder_collection(
         &mut self,
         dragged: &str,
         target: &str,
+        after: bool,
         cx: &mut Context<Self>,
     ) {
-        if dragged == target || self.collection_sort_last_move.as_deref() == Some(target) {
+        if dragged == target
+            || self.collection_sort_hover.as_ref() == Some(&(target.to_string(), after))
+        {
             return;
         }
         let Some(from) = self
@@ -689,36 +692,29 @@ impl LibraryView {
         else {
             return;
         };
-        let Some(to) = self
+        let item = self.collection_sort_order.remove(from);
+        let Some(target_ix) = self
             .collection_sort_order
             .iter()
             .position(|id| id == target)
         else {
+            self.collection_sort_order.insert(from, item);
             return;
         };
-        if from == to {
-            return;
+        let insert_at = (target_ix + usize::from(after)).min(self.collection_sort_order.len());
+        let changed = insert_at != from;
+        self.collection_sort_order.insert(insert_at, item);
+        self.collection_sort_hover = Some((target.to_string(), after));
+        if changed {
+            cx.notify();
         }
-        self.move_collection_in_sort_mode(dragged, target, cx);
-        self.collection_sort_last_move = Some(target.to_string());
     }
 
-    /// Finish a drag in sort mode; the hover pass already placed the item,
-    /// so only targets that never triggered a hover reorder need a final move.
-    pub(super) fn drop_collection_in_sort_mode(
-        &mut self,
-        dragged: &str,
-        target: &str,
-        cx: &mut Context<Self>,
-    ) {
+    /// End a sort-mode drag; the live hover pass already placed the item.
+    pub(super) fn end_collection_drag(&mut self, cx: &mut Context<Self>) {
         self.collection_sort_dragging = None;
-        if self.collection_sort_last_move.as_deref() == Some(target) {
-            self.collection_sort_last_move = None;
-            cx.notify();
-            return;
-        }
-        self.collection_sort_last_move = None;
-        self.move_collection_in_sort_mode(dragged, target, cx);
+        self.collection_sort_hover = None;
+        cx.notify();
     }
 
     /// Persist the working collection order and leave sort mode.
@@ -733,7 +729,7 @@ impl LibraryView {
         self.collection_sort_mode = false;
         self.collection_sort_order.clear();
         self.collection_sort_dragging = None;
-        self.collection_sort_last_move = None;
+        self.collection_sort_hover = None;
         cx.notify();
     }
 
@@ -742,7 +738,7 @@ impl LibraryView {
         self.collection_sort_mode = false;
         self.collection_sort_order.clear();
         self.collection_sort_dragging = None;
-        self.collection_sort_last_move = None;
+        self.collection_sort_hover = None;
         cx.notify();
     }
 }

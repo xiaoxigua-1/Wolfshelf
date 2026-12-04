@@ -523,9 +523,6 @@ impl LibraryView {
         for (id, name, count) in collections {
             let drag_title = name.clone();
             let drag_id = id.clone();
-            let target_id = id.clone();
-            let drop_target_id = id.clone();
-            let weak_drop = cx.entity().downgrade();
             let weak_drag = cx.entity().downgrade();
             let drag_start_id = id.clone();
             let row = h_flex()
@@ -562,7 +559,7 @@ impl LibraryView {
                     if let Some(view) = weak_drag.upgrade() {
                         view.update(cx, |view, cx| {
                             view.collection_sort_dragging = Some(drag_start_id.clone());
-                            view.collection_sort_last_move = None;
+                            view.collection_sort_hover = None;
                             cx.notify();
                         });
                     }
@@ -570,18 +567,8 @@ impl LibraryView {
                         title: drag_title.clone(),
                     })
                 })
-                .drag_over::<CollectionDrag>(move |style, drag, _, cx| {
-                    if drag.0 != drop_target_id
-                        && let Some(view) = weak_drop.upgrade()
-                    {
-                        view.update(cx, |view, cx| {
-                            view.hover_collection_sort(&drag.0, &drop_target_id, cx)
-                        });
-                    }
-                    style
-                })
-                .on_drop(cx.listener(move |this, drag: &CollectionDrag, _, cx| {
-                    this.drop_collection_in_sort_mode(&drag.0, &target_id, cx);
+                .on_drop(cx.listener(|this, _: &CollectionDrag, _, cx| {
+                    this.end_collection_drag(cx);
                 }));
 
             let row = if self.collection_sort_dragging.as_deref() == Some(id.as_str()) {
@@ -634,6 +621,33 @@ impl LibraryView {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .track_scroll(&self.collection_sort_scroll)
+                    .on_drag_move(cx.listener(
+                        |this, event: &DragMoveEvent<CollectionDrag>, _, cx| {
+                            if !event.bounds.contains(&event.event.position) {
+                                return;
+                            }
+                            let dragged = event.drag(cx).0.clone();
+                            let offset = this.collection_sort_scroll.offset().y;
+                            let local_y =
+                                (event.event.position.y - event.bounds.top() - offset).as_f32();
+                            if local_y < 0.0 {
+                                return;
+                            }
+                            const STEP: f32 = 44.0;
+                            const ROW_HEIGHT: f32 = 40.0;
+                            let index = (local_y / STEP).floor() as usize;
+                            let Some(target) = this.collection_sort_order.get(index).cloned()
+                            else {
+                                return;
+                            };
+                            let within = local_y - index as f32 * STEP;
+                            let after = within > ROW_HEIGHT / 2.0;
+                            if dragged != target {
+                                this.live_reorder_collection(&dragged, &target, after, cx);
+                            }
+                        },
+                    ))
                     .child(rows),
             )
             .into_any_element()
