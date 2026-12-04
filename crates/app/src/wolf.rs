@@ -98,6 +98,7 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
         if let Some(exe) = exe {
             let exe = exe.to_string_lossy().replace('\\', "/");
             env.push(format!("TARGET_EXE={container_dir}/{exe}"));
+            env.push("RUN_SWAY=true".to_string());
             if game.debug_log {
                 env.push("PROTON_LOG=1".to_string());
                 env.push("PROTON_LOG_DIR=/home/retro/logs".to_string());
