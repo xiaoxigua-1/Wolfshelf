@@ -36,31 +36,15 @@ impl LibraryView {
             )
     }
 
-    /// Poster columns and gap chosen from the window width. Posters themselves
-    /// flex to fill each row, so the wall follows the real panel width even
-    /// when the sidebar is resized.
-    fn wall_columns(window: &Window) -> (usize, f32) {
-        let wall = (window.viewport_size().width.as_f32() - 270.0 - 40.0).max(280.0);
-        let gap = (wall / 70.0).clamp(16.0, 28.0);
-        let columns = if wall < 700.0 {
-            3
-        } else if wall < 1000.0 {
-            4
-        } else if wall < 1300.0 {
-            5
-        } else if wall < 1650.0 {
-            6
-        } else if wall < 2000.0 {
-            7
-        } else if wall < 2500.0 {
-            8
-        } else {
-            9
-        };
-        (columns, gap)
+    /// Fixed poster width range so the wall looks the same at 1080p, 2K and
+    /// 4K; rows wrap automatically when there is not enough horizontal space.
+    fn wall_metrics(window: &Window) -> (f32, f32) {
+        let width = (window.viewport_size().width.as_f32() / 9.5).clamp(160.0, 210.0);
+        let gap = (width * 0.12).clamp(16.0, 24.0);
+        (width, gap)
     }
 
-    pub(super) fn poster(&self, game: &Game, cx: &mut Context<Self>) -> Div {
+    pub(super) fn poster(&self, game: &Game, width: f32, cx: &mut Context<Self>) -> Div {
         let id = game.id.clone();
         let selecting = self.selecting;
         let is_selection = self.selection.contains(&id);
@@ -100,8 +84,8 @@ impl LibraryView {
         };
         v_flex()
             .gap_1()
-            .flex_1()
-            .min_w_0()
+            .w(px(width))
+            .flex_shrink_0()
             .child(
                 div()
                     .id(SharedString::from(format!("poster-{id}")))
@@ -393,29 +377,25 @@ impl LibraryView {
             // games in a trailing section at the very bottom. Empty collections
             // are skipped here (they still show in the sidebar as drop targets).
             let groups = self.collection_groups(&games, cx);
-            let (columns, gap) = Self::wall_columns(window);
+            let (poster_width, gap) = Self::wall_metrics(window);
             let mut content = v_flex().gap_6();
             for (_key, label, members) in groups {
                 if members.is_empty() {
                     continue;
                 }
                 let count = members.len();
-                let mut rows = v_flex().w_full().gap_y(px(gap * 1.2));
-                for chunk in members.chunks(columns) {
-                    let mut row = h_flex().w_full().items_start().gap_x(px(gap));
-                    for game in chunk {
-                        row = row.child(self.poster(game, cx));
-                    }
-                    // Keep the last, partially filled row aligned with the
-                    // fixed column width instead of stretching its posters.
-                    for _ in chunk.len()..columns {
-                        row = row.child(div().flex_1());
-                    }
-                    rows = rows.child(row);
+                let mut grid = div()
+                    .w_full()
+                    .flex()
+                    .flex_wrap()
+                    .gap_x(px(gap))
+                    .gap_y(px(gap * 1.4));
+                for game in &members {
+                    grid = grid.child(self.poster(game, poster_width, cx));
                 }
                 content = content
                     .child(self.section_header(label, count, cx))
-                    .child(rows);
+                    .child(grid);
             }
             content.into_any_element()
         };
