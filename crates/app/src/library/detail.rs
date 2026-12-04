@@ -168,14 +168,14 @@ impl LibraryView {
         let header = v_flex()
             .w_full()
             .px_7()
-            .pt_6()
+            .pt_2()
             .pb_5()
             .gap_5()
             .child(
                 h_flex()
                     .w_full()
                     .justify_between()
-                    .items_end()
+                    .items_start()
                     .gap_4()
                     .child(
                         v_flex()
