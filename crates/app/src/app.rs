@@ -777,6 +777,15 @@ impl Render for WolfshelfApp {
                     .unwrap_or_else(|| id.clone());
                 confirm_delete_game(id, title, window, cx);
             }))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                if event.keystroke.key == "escape" && this.page == Page::Library {
+                    let selecting = this.library.read(cx).selecting;
+                    if selecting {
+                        this.library
+                            .update(cx, |library, cx| library.cancel_selection(cx));
+                    }
+                }
+            }))
             .size_full()
             .flex()
             .bg(cx.theme().background)
