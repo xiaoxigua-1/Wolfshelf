@@ -37,6 +37,40 @@ pub enum SortBy {
     Score,
 }
 
+/// Which metadata field the library filter applies to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FilterField {
+    Developer,
+    Source,
+    Tag,
+}
+
+impl FilterField {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Developer => "Developer",
+            Self::Source => "Source",
+            Self::Tag => "Tag",
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct GameFilter {
+    pub field: FilterField,
+    pub value: String,
+}
+
+impl GameFilter {
+    fn matches(&self, game: &Game) -> bool {
+        match self.field {
+            FilterField::Developer => game.developer.eq_ignore_ascii_case(&self.value),
+            FilterField::Source => game.source.eq_ignore_ascii_case(&self.value),
+            FilterField::Tag => game.tags.iter().any(|tag| tag == &self.value),
+        }
+    }
+}
+
 /// Drag payload carrying a game id from a list row / poster to a collection
 /// header (drag & drop onto a collection to add it).
 #[derive(Clone)]
@@ -91,7 +125,7 @@ struct Reconcile {
 pub struct LibraryView {
     pub search: Entity<InputState>,
     pub query: String,
-    pub filter: Option<PlayStatus>,
+    pub filter: Option<GameFilter>,
     pub sort: SortBy,
     pub selected: Option<String>,
     /// Batch-selection mode (checkbox overlays on rows/posters).
@@ -846,7 +880,7 @@ impl LibraryView {
         .detach();
     }
 
-    pub fn set_filter(&mut self, filter: Option<PlayStatus>, cx: &mut Context<Self>) {
+    pub fn set_filter(&mut self, filter: Option<GameFilter>, cx: &mut Context<Self>) {
         self.filter = filter;
         cx.notify();
     }
@@ -1225,7 +1259,7 @@ impl LibraryView {
                 (q.is_empty()
                     || g.title.to_lowercase().contains(&q)
                     || g.original_name.to_lowercase().contains(&q))
-                    && self.filter.is_none_or(|s| g.status == s)
+                    && self.filter.as_ref().is_none_or(|f| f.matches(g))
             })
             .collect();
         match self.sort {

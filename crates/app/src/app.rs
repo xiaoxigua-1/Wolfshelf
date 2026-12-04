@@ -4,7 +4,7 @@
 use crate::config::ConfigView;
 use crate::dialogs::add_game::AddGameView;
 use crate::dialogs::batch_add::BatchAddView;
-use crate::library::{LibraryView, SortBy};
+use crate::library::{FilterField, GameFilter, LibraryView, SortBy};
 use crate::record::RecordView;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
@@ -14,6 +14,7 @@ use gpui_kit::component::{
     input::Input,
     menu::DropdownMenu as _,
     popover::Popover,
+    scroll::ScrollableElement as _,
     v_flex,
 };
 use gpui_kit::{base::InteractiveElementExt as _, *};
@@ -338,7 +339,7 @@ impl WolfshelfApp {
             );
 
         if self.page == Page::Library {
-            let filter = library.filter;
+            let filter = library.filter.clone();
             let sort = library.sort;
             let lib_filter = self.library.downgrade();
             let lib_sort = self.library.downgrade();
@@ -346,34 +347,96 @@ impl WolfshelfApp {
             let lib_select = self.library.downgrade();
             let selecting = library.selecting;
 
+            let mut developers = std::collections::BTreeSet::new();
+            let mut sources = std::collections::BTreeSet::new();
+            let mut tags = std::collections::BTreeSet::new();
+            for game in &cx.global::<crate::data::GameLibrary>().games {
+                if !game.developer.trim().is_empty() {
+                    developers.insert(game.developer.clone());
+                }
+                if !game.source.trim().is_empty() {
+                    sources.insert(game.source.clone());
+                }
+                for tag in &game.tags {
+                    if !tag.trim().is_empty() {
+                        tags.insert(tag.clone());
+                    }
+                }
+            }
+            let hover_bg = cx.theme().secondary;
+            let filter_for_menu = filter.clone();
+
             let filter_menu = Popover::new("filter-menu")
                 .trigger(
                     Button::new("filter")
                         .ghost()
                         .icon(IconName::ListFilter)
-                        .tooltip("Filter by play status")
+                        .tooltip(match &filter {
+                            Some(f) => format!("Filter: {} — {}", f.field.label(), f.value),
+                            None => "Filter by developer, source or tag".to_string(),
+                        })
                         .toggled(filter.is_some()),
                 )
                 .content(move |_, _, cx| {
-                    let mut menu = v_flex().min_w(px(160.0)).gap_1();
+                    let mut menu = v_flex()
+                        .min_w(px(230.0))
+                        .max_h(px(360.0))
+                        .gap_1()
+                        .overflow_y_scrollbar();
                     let lib = lib_filter.clone();
                     menu = menu.child(menu_item("filter-all", "All games", cx, move |_, cx| {
                         if let Some(lib) = lib.upgrade() {
                             lib.update(cx, |l, cx| l.set_filter(None, cx));
                         }
                     }));
-                    for status in crate::data::PlayStatus::ALL {
-                        let lib = lib_filter.clone();
-                        menu = menu.child(menu_item(
-                            SharedString::from(format!("filter-{status}")),
-                            status.into(),
-                            cx,
-                            move |_, cx| {
-                                if let Some(lib) = lib.upgrade() {
-                                    lib.update(cx, |l, cx| l.set_filter(Some(status), cx));
-                                }
-                            },
-                        ));
+                    for (field, values) in [
+                        (FilterField::Developer, &developers),
+                        (FilterField::Source, &sources),
+                        (FilterField::Tag, &tags),
+                    ] {
+                        if values.is_empty() {
+                            continue;
+                        }
+                        menu = menu.child(
+                            div()
+                                .px_2()
+                                .pt_1()
+                                .text_xs()
+                                .opacity(0.6)
+                                .child(field.label()),
+                        );
+                        for value in values {
+                            let lib = lib_filter.clone();
+                            let game_filter = GameFilter {
+                                field,
+                                value: value.clone(),
+                            };
+                            let active = filter_for_menu.as_ref() == Some(&game_filter);
+                            let mut item = div()
+                                .id(SharedString::from(format!(
+                                    "filter-{}-{value}",
+                                    field.label()
+                                )))
+                                .px_2()
+                                .py_1()
+                                .rounded(px(6.0))
+                                .text_sm()
+                                .cursor_pointer();
+                            if active {
+                                item = item.bg(hover_bg);
+                            }
+                            menu = menu.child(
+                                item.hover(move |s| s.bg(hover_bg))
+                                    .child(value.clone())
+                                    .on_click(move |_, _, cx| {
+                                        if let Some(lib) = lib.upgrade() {
+                                            lib.update(cx, |l, cx| {
+                                                l.set_filter(Some(game_filter.clone()), cx)
+                                            });
+                                        }
+                                    }),
+                            );
+                        }
                     }
                     menu
                 });
