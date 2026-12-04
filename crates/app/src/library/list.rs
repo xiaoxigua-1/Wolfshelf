@@ -5,12 +5,10 @@ use crate::app::menu_item;
 use crate::data::{self, Game, PlayStatus};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    ActiveTheme, Icon, StyledExt, animation::ease_out_cubic, button::Button, h_flex, input::Input,
-    menu::PopupMenuItem, popover::Popover, tooltip::Tooltip, v_flex,
+    ActiveTheme, Icon, StyledExt, button::Button, h_flex, input::Input, menu::PopupMenuItem,
+    popover::Popover, tooltip::Tooltip, v_flex,
 };
-use gpui_kit::{Animation, AnimationExt};
 use rust_i18n::t;
-use std::time::Duration;
 
 impl LibraryView {
     pub(super) fn section_header(
@@ -521,16 +519,8 @@ impl LibraryView {
                 .collect()
         };
 
-        let old_positions: std::collections::HashMap<&str, usize> = self
-            .collection_sort_prev_order
-            .iter()
-            .enumerate()
-            .map(|(ix, id)| (id.as_str(), ix))
-            .collect();
-        const ROW_STEP: f32 = 44.0;
-
         let mut rows = v_flex().w_full().gap_1();
-        for (new_index, (id, name, count)) in collections.into_iter().enumerate() {
+        for (id, name, count) in collections {
             let drag_title = name.clone();
             let drag_id = id.clone();
             let target_id = id.clone();
@@ -581,37 +571,14 @@ impl LibraryView {
                     })
                 })
                 .drag_over::<CollectionDrag>(move |style, drag, _, cx| {
-                    if drag.0 == drop_target_id {
-                        return style;
-                    }
-                    // Show which edge the dragged collection will land on:
-                    // downward drops go after the target, upward drops before.
-                    let after = weak_drop
-                        .upgrade()
-                        .map(|view| {
-                            let view = view.read(cx);
-                            let from = view
-                                .collection_sort_order
-                                .iter()
-                                .position(|id| id == &drag.0);
-                            let to = view
-                                .collection_sort_order
-                                .iter()
-                                .position(|id| id == &drop_target_id);
-                            matches!((from, to), (Some(f), Some(t)) if f < t)
-                        })
-                        .unwrap_or(false);
-                    if let Some(view) = weak_drop.upgrade() {
+                    if drag.0 != drop_target_id
+                        && let Some(view) = weak_drop.upgrade()
+                    {
                         view.update(cx, |view, cx| {
                             view.hover_collection_sort(&drag.0, &drop_target_id, cx)
                         });
                     }
-                    let style = style.bg(cx.theme().drop_target);
-                    if after {
-                        style.border_b_2().border_color(cx.theme().primary)
-                    } else {
-                        style.border_t_2().border_color(cx.theme().primary)
-                    }
+                    style
                 })
                 .on_drop(cx.listener(move |this, drag: &CollectionDrag, _, cx| {
                     this.drop_collection_in_sort_mode(&drag.0, &target_id, cx);
@@ -625,28 +592,7 @@ impl LibraryView {
             } else {
                 row
             };
-
-            let offset = old_positions
-                .get(id.as_str())
-                .map(|old| (*old as f32 - new_index as f32) * ROW_STEP)
-                .unwrap_or(0.0);
-            if self.collection_sort_anim > 0 && offset.abs() > 0.5 {
-                let anim_id = SharedString::from(format!(
-                    "collection-sort-anim-{id}-{}",
-                    self.collection_sort_anim
-                ));
-                rows = rows.child(
-                    row.relative()
-                        .with_animation(
-                            anim_id,
-                            Animation::new(Duration::from_millis(180)).with_easing(ease_out_cubic),
-                            move |el, delta| el.top(px(offset * (1.0 - delta))),
-                        )
-                        .into_any_element(),
-                );
-            } else {
-                rows = rows.child(row);
-            }
+            rows = rows.child(row);
         }
 
         let weak_cancel = cx.entity().downgrade();
