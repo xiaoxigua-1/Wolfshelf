@@ -32,6 +32,8 @@ filter.all: "All games"
 filter.developer: "Developer"
 filter.source: "Source"
 filter.tag: "Tag"
+filter.active_count: "%{count} filters"
+filter.clear: "Clear filters"
 filter.tooltip: "Filter by developer, source or tag"
 filter.active: "Filter: %{field} — %{value}"
 

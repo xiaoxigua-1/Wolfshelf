@@ -32,6 +32,8 @@ filter.all: "所有游戏"
 filter.developer: "开发商"
 filter.source: "来源"
 filter.tag: "标签"
+filter.active_count: "已应用 %{count} 个筛选"
+filter.clear: "清除筛选"
 filter.tooltip: "按开发商、来源或标签筛选"
 filter.active: "筛选：%{field} — %{value}"
 

@@ -5,8 +5,8 @@ use crate::app::menu_item;
 use crate::data::{self, Game, PlayStatus};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    ActiveTheme, Icon, StyledExt, button::Button, h_flex, input::Input, menu::PopupMenuItem,
-    popover::Popover, tooltip::Tooltip, v_flex,
+    ActiveTheme, Icon, StyledExt, button::Button, checkbox::Checkbox, h_flex, input::Input,
+    menu::PopupMenuItem, popover::Popover, tooltip::Tooltip, v_flex,
 };
 use rust_i18n::t;
 
@@ -817,10 +817,9 @@ impl LibraryView {
     /// Filter and sort controls live at the top of the library nav instead of
     /// above the game wall.
     fn render_library_controls(&self, cx: &mut Context<Self>) -> Div {
-        let filter = self.filter.clone();
+        let filters = self.filters.clone();
         let sort = self.sort;
         let this = cx.entity().downgrade();
-        let hover_bg = cx.theme().secondary;
 
         let mut developers = std::collections::BTreeSet::new();
         let mut sources = std::collections::BTreeSet::new();
@@ -839,37 +838,49 @@ impl LibraryView {
             }
         }
 
-        let filter_for_menu = filter.clone();
+        let filter_count = filters.len();
         let weak_filter = this.clone();
         let filter_menu = Popover::new("nav-filter-menu")
             .trigger(
                 Button::new("nav-filter")
                     .ghost()
                     .icon(IconName::ListFilter)
-                    .tooltip(match &filter {
-                        Some(f) => t!("filter.active", field = f.field.label(), value = f.value)
-                            .to_string(),
-                        None => t!("filter.tooltip").to_string(),
+                    .tooltip(if filter_count == 0 {
+                        t!("filter.tooltip").to_string()
+                    } else {
+                        t!("filter.active_count", count = filter_count).to_string()
                     })
-                    .toggled(filter.is_some()),
+                    .toggled(filter_count > 0),
             )
             .content(move |_, _, cx| {
                 let mut menu = v_flex()
-                    .min_w(px(230.0))
-                    .max_h(px(360.0))
-                    .gap_1()
+                    .min_w(px(320.0))
+                    .max_h(px(420.0))
+                    .gap_2()
+                    .p_2()
                     .overflow_y_scrollbar();
-                let lib = weak_filter.clone();
-                menu = menu.child(menu_item(
-                    "nav-filter-all",
-                    t!("filter.all"),
-                    cx,
-                    move |_, cx| {
-                        if let Some(lib) = lib.upgrade() {
-                            lib.update(cx, |l, cx| l.set_filter(None, cx));
-                        }
-                    },
-                ));
+                if !filters.is_empty() {
+                    let lib = weak_filter.clone();
+                    menu = menu.child(
+                        h_flex().justify_end().child(
+                            div()
+                                .id("nav-filter-clear")
+                                .px_2()
+                                .py_0p5()
+                                .rounded(px(4.0))
+                                .text_xs()
+                                .cursor_pointer()
+                                .text_color(cx.theme().muted_foreground)
+                                .hover(|s| s.text_color(cx.theme().primary))
+                                .child(t!("filter.clear"))
+                                .on_click(move |_, _, cx| {
+                                    if let Some(lib) = lib.upgrade() {
+                                        lib.update(cx, |l, cx| l.clear_filters(cx));
+                                    }
+                                }),
+                        ),
+                    );
+                }
                 for (field, values) in [
                     (FilterField::Developer, &developers),
                     (FilterField::Source, &sources),
@@ -880,44 +891,44 @@ impl LibraryView {
                     }
                     menu = menu.child(
                         div()
-                            .px_2()
-                            .pt_1()
                             .text_xs()
-                            .opacity(0.6)
+                            .font_semibold()
+                            .text_color(cx.theme().muted_foreground)
                             .child(field.label()),
                     );
-                    for value in values {
+                    let mut group = div().flex().flex_wrap().gap_x(px(8.0)).gap_y(px(4.0));
+                    for (ix, value) in values.iter().enumerate() {
                         let lib = weak_filter.clone();
                         let game_filter = GameFilter {
                             field,
                             value: value.clone(),
                         };
-                        let active = filter_for_menu.as_ref() == Some(&game_filter);
-                        let mut item = div()
-                            .id(SharedString::from(format!(
-                                "nav-filter-{}-{value}",
-                                field.id_part()
-                            )))
-                            .px_2()
-                            .py_1()
-                            .rounded(px(6.0))
-                            .text_sm()
-                            .cursor_pointer();
-                        if active {
-                            item = item.bg(hover_bg);
-                        }
-                        menu = menu.child(
-                            item.hover(move |s| s.bg(hover_bg))
-                                .child(value.clone())
-                                .on_click(move |_, _, cx| {
-                                    if let Some(lib) = lib.upgrade() {
-                                        lib.update(cx, |l, cx| {
-                                            l.set_filter(Some(game_filter.clone()), cx)
-                                        });
-                                    }
-                                }),
+                        let checked = filters.iter().any(|f| f == &game_filter);
+                        group = group.child(
+                            div().w(px(146.0)).min_w_0().child(
+                                Checkbox::new(SharedString::from(format!(
+                                    "nav-filter-{}-{ix}-{value}",
+                                    field.id_part()
+                                )))
+                                .label(value.clone())
+                                .checked(checked)
+                                .on_change(
+                                    move |checked: &bool, _, cx| {
+                                        if let Some(lib) = lib.upgrade() {
+                                            lib.update(cx, |l, cx| {
+                                                l.set_filter_enabled(
+                                                    game_filter.clone(),
+                                                    *checked,
+                                                    cx,
+                                                )
+                                            });
+                                        }
+                                    },
+                                ),
+                            ),
                         );
                     }
+                    menu = menu.child(group);
                 }
                 menu
             });

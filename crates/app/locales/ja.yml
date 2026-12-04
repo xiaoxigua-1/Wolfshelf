@@ -32,6 +32,8 @@ filter.all: "すべてのゲーム"
 filter.developer: "開発元"
 filter.source: "ソース"
 filter.tag: "タグ"
+filter.active_count: "%{count} 件のフィルター"
+filter.clear: "フィルターをクリア"
 filter.tooltip: "開発元、ソース、タグで絞り込む"
 filter.active: "フィルター：%{field} — %{value}"
 

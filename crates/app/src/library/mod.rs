@@ -107,12 +107,34 @@ pub struct GameFilter {
 }
 
 impl GameFilter {
-    fn matches(&self, game: &Game) -> bool {
-        match self.field {
-            FilterField::Developer => game.developer.eq_ignore_ascii_case(&self.value),
-            FilterField::Source => game.source.eq_ignore_ascii_case(&self.value),
-            FilterField::Tag => game.tags.iter().any(|tag| tag == &self.value),
+    /// OR within a field, AND across fields.
+    fn matches_all(filters: &[GameFilter], game: &Game) -> bool {
+        for field in [FilterField::Developer, FilterField::Source] {
+            let values: Vec<&str> = filters
+                .iter()
+                .filter(|f| f.field == field)
+                .map(|f| f.value.as_str())
+                .collect();
+            if values.is_empty() {
+                continue;
+            }
+            let matched = match field {
+                FilterField::Developer => values
+                    .iter()
+                    .any(|v| game.developer.eq_ignore_ascii_case(v)),
+                FilterField::Source => values.iter().any(|v| game.source.eq_ignore_ascii_case(v)),
+                FilterField::Tag => false,
+            };
+            if !matched {
+                return false;
+            }
         }
+        let tags: Vec<&str> = filters
+            .iter()
+            .filter(|f| f.field == FilterField::Tag)
+            .map(|f| f.value.as_str())
+            .collect();
+        tags.is_empty() || game.tags.iter().any(|tag| tags.iter().any(|v| tag == v))
     }
 }
 
@@ -174,7 +196,7 @@ struct Reconcile {
 pub struct LibraryView {
     pub search: Entity<InputState>,
     pub query: String,
-    pub filter: Option<GameFilter>,
+    pub filters: Vec<GameFilter>,
     pub sort: SortBy,
     pub selected: Option<String>,
     /// Batch-selection mode (checkbox overlays on rows/posters).
@@ -260,7 +282,7 @@ impl LibraryView {
         let mut view = Self {
             search,
             query: String::new(),
-            filter: None,
+            filters: Vec::new(),
             sort: SortBy::Name,
             selected: None,
             selecting: false,
@@ -333,8 +355,33 @@ impl LibraryView {
 
     /// Open the native picker and write the chosen path into `target`.
     pub fn set_filter(&mut self, filter: Option<GameFilter>, cx: &mut Context<Self>) {
-        self.filter = filter;
+        self.filters = filter.into_iter().collect();
         cx.notify();
+    }
+
+    /// Set a checkbox filter's state explicitly.
+    pub fn set_filter_enabled(
+        &mut self,
+        filter: GameFilter,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let pos = self.filters.iter().position(|f| f == &filter);
+        match (enabled, pos) {
+            (true, None) => self.filters.push(filter),
+            (false, Some(pos)) => {
+                self.filters.remove(pos);
+            }
+            _ => return,
+        }
+        cx.notify();
+    }
+
+    pub fn clear_filters(&mut self, cx: &mut Context<Self>) {
+        if !self.filters.is_empty() {
+            self.filters.clear();
+            cx.notify();
+        }
     }
 
     pub fn set_sort(&mut self, sort: SortBy, cx: &mut Context<Self>) {
@@ -367,7 +414,7 @@ impl LibraryView {
                 (q.is_empty()
                     || g.title.to_lowercase().contains(&q)
                     || g.original_name.to_lowercase().contains(&q))
-                    && self.filter.as_ref().is_none_or(|f| f.matches(g))
+                    && GameFilter::matches_all(&self.filters, g)
             })
             .collect();
         self.sort.apply(&mut games);
