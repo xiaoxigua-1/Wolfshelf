@@ -364,24 +364,18 @@ impl LibraryView {
             .filter(|id| *id != "__other__")
             .map(str::to_string);
 
-        let key_for_click = key.to_string();
         let key_for_toggle = key.to_string();
-        let lead =
-            h_flex()
-                .id(SharedString::from(format!("wall-lead-{key}")))
-                .items_center()
-                .gap_3()
-                .cursor_pointer()
-                .child(div().text_base().font_semibold().child(label.clone()))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(format!("{count}")),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.toggle_wall_group(key_for_click.clone(), cx)
-                }));
+        let lead = h_flex()
+            .id(SharedString::from(format!("wall-lead-{key}")))
+            .items_center()
+            .gap_3()
+            .child(div().text_base().font_semibold().child(label.clone()))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(format!("{count}")),
+            );
 
         let toggle = div()
             .id(SharedString::from(format!("wall-toggle-{key}")))
