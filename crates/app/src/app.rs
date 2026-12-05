@@ -203,7 +203,13 @@ impl WolfshelfApp {
         cx.notify();
     }
 
-    fn go_back(&mut self, cx: &mut Context<Self>) {
+    fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page == Page::Library && self.library.read(cx).can_go_back() {
+            self.library
+                .update(cx, |library, cx| library.go_back(window, cx));
+            cx.notify();
+            return;
+        }
         if let Some(page) = self.back.pop() {
             self.forward.push(self.page);
             self.page = page;
@@ -211,7 +217,13 @@ impl WolfshelfApp {
         }
     }
 
-    fn go_forward(&mut self, cx: &mut Context<Self>) {
+    fn go_forward(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page == Page::Library && self.library.read(cx).can_go_forward() {
+            self.library
+                .update(cx, |library, cx| library.go_forward(window, cx));
+            cx.notify();
+            return;
+        }
         if let Some(page) = self.forward.pop() {
             self.back.push(self.page);
             self.page = page;
@@ -344,15 +356,21 @@ impl WolfshelfApp {
                 Button::new("back")
                     .ghost()
                     .icon(IconName::ArrowLeft)
-                    .disabled(self.back.is_empty())
-                    .on_click(cx.listener(|this, _, _, cx| this.go_back(cx))),
+                    .disabled(
+                        self.back.is_empty()
+                            && !(self.page == Page::Library && library.can_go_back()),
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| this.go_back(window, cx))),
             )
             .child(
                 Button::new("forward")
                     .ghost()
                     .icon(IconName::ArrowRight)
-                    .disabled(self.forward.is_empty())
-                    .on_click(cx.listener(|this, _, _, cx| this.go_forward(cx))),
+                    .disabled(
+                        self.forward.is_empty()
+                            && !(self.page == Page::Library && library.can_go_forward()),
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| this.go_forward(window, cx))),
             );
 
         if self.page == Page::Library {

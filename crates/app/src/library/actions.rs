@@ -221,6 +221,52 @@ impl LibraryView {
     }
 
     pub(super) fn select_game(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.selected.as_deref() != Some(id) {
+            self.detail_back.push(self.selected.clone());
+            self.detail_forward.clear();
+        }
+        self.open_game_detail(id, window, cx);
+    }
+
+    pub(crate) fn can_go_back(&self) -> bool {
+        !self.detail_back.is_empty()
+    }
+
+    pub(crate) fn can_go_forward(&self) -> bool {
+        !self.detail_forward.is_empty()
+    }
+
+    pub(crate) fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(previous) = self.detail_back.pop() else {
+            return;
+        };
+        self.detail_forward.push(self.selected.take());
+        match previous {
+            Some(id) => self.open_game_detail(&id, window, cx),
+            None => {
+                self.selected = None;
+                self.detail_tab = 0;
+                cx.notify();
+            }
+        }
+    }
+
+    pub(crate) fn go_forward(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(next) = self.detail_forward.pop() else {
+            return;
+        };
+        self.detail_back.push(self.selected.take());
+        match next {
+            Some(id) => self.open_game_detail(&id, window, cx),
+            None => {
+                self.selected = None;
+                self.detail_tab = 0;
+                cx.notify();
+            }
+        }
+    }
+
+    fn open_game_detail(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.selected = Some(id.to_string());
         self.detail_tab = 0;
         self.record_start.clear();
