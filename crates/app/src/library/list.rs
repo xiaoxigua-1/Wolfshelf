@@ -365,21 +365,14 @@ impl LibraryView {
             .map(str::to_string);
 
         let key_for_click = key.to_string();
+        let key_for_toggle = key.to_string();
         let lead =
             h_flex()
                 .id(SharedString::from(format!("wall-lead-{key}")))
                 .items_center()
                 .gap_3()
                 .cursor_pointer()
-                .child(
-                    Icon::new(if collapsed {
-                        IconName::ChevronRight
-                    } else {
-                        IconName::ChevronDown
-                    })
-                    .size(px(13.0)),
-                )
-                .child(div().text_sm().font_semibold().child(label.clone()))
+                .child(div().text_base().font_semibold().child(label.clone()))
                 .child(
                     div()
                         .text_xs()
@@ -389,6 +382,26 @@ impl LibraryView {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.toggle_wall_group(key_for_click.clone(), cx)
                 }));
+
+        let toggle = div()
+            .id(SharedString::from(format!("wall-toggle-{key}")))
+            .flex_shrink_0()
+            .px_1()
+            .rounded(px(4.0))
+            .cursor_pointer()
+            .hover(|s| s.bg(cx.theme().secondary))
+            .child(
+                Icon::new(if collapsed {
+                    IconName::ChevronRight
+                } else {
+                    IconName::ChevronDown
+                })
+                .size(px(16.0))
+                .text_color(cx.theme().muted_foreground),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.toggle_wall_group(key_for_toggle.clone(), cx)
+            }));
 
         let group_name = SharedString::from(format!("wall-head-{key}"));
         let header = h_flex()
@@ -402,7 +415,10 @@ impl LibraryView {
             .child(lead);
 
         let Some(cid) = collection_id else {
-            return header.into_any_element();
+            return header
+                .child(div().flex_1())
+                .child(toggle)
+                .into_any_element();
         };
 
         let sort = cx
@@ -502,6 +518,7 @@ impl LibraryView {
         header
             .child(sort_menu)
             .child(drag_hint)
+            .child(toggle)
             .drag_over::<CollectionDrag>(move |style, _, _, _| {
                 style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
             })
