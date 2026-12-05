@@ -356,6 +356,7 @@ impl LibraryView {
         key: &str,
         label: String,
         count: usize,
+        collapsible: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let collapsed = self.wall_collapsed.contains(key);
@@ -377,25 +378,27 @@ impl LibraryView {
                     .child(format!("{count}")),
             );
 
-        let toggle = div()
-            .id(SharedString::from(format!("wall-toggle-{key}")))
-            .flex_shrink_0()
-            .px_1()
-            .rounded(px(4.0))
-            .cursor_pointer()
-            .hover(|s| s.bg(cx.theme().secondary))
-            .child(
-                Icon::new(if collapsed {
-                    IconName::ChevronRight
-                } else {
-                    IconName::ChevronDown
-                })
-                .size(px(16.0))
-                .text_color(cx.theme().muted_foreground),
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.toggle_wall_group(key_for_toggle.clone(), cx)
-            }));
+        let toggle = collapsible.then(|| {
+            div()
+                .id(SharedString::from(format!("wall-toggle-{key}")))
+                .flex_shrink_0()
+                .px_1()
+                .rounded(px(4.0))
+                .cursor_pointer()
+                .hover(|s| s.bg(cx.theme().secondary))
+                .child(
+                    Icon::new(if collapsed {
+                        IconName::ChevronRight
+                    } else {
+                        IconName::ChevronDown
+                    })
+                    .size(px(16.0))
+                    .text_color(cx.theme().muted_foreground),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.toggle_wall_group(key_for_toggle.clone(), cx)
+                }))
+        });
 
         let group_name = SharedString::from(format!("wall-head-{key}"));
         let header = h_flex()
@@ -409,10 +412,11 @@ impl LibraryView {
             .child(lead);
 
         let Some(cid) = collection_id else {
-            return header
-                .child(div().flex_1())
-                .child(toggle)
-                .into_any_element();
+            let header = header.child(div().flex_1());
+            return match toggle {
+                Some(toggle) => header.child(toggle).into_any_element(),
+                None => header.into_any_element(),
+            };
         };
 
         let sort = cx
@@ -509,17 +513,19 @@ impl LibraryView {
                         title: drag_title.clone(),
                     })
                 });
-        header
+        let header = header
             .child(sort_menu)
             .child(drag_hint)
-            .child(toggle)
             .drag_over::<CollectionDrag>(move |style, _, _, _| {
                 style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
             })
             .on_drop(cx.listener(move |this, drag: &CollectionDrag, _, cx| {
                 this.drop_collection(drag.0.clone(), cid_drop.clone(), cx);
-            }))
-            .into_any_element()
+            }));
+        match toggle {
+            Some(toggle) => header.child(toggle).into_any_element(),
+            None => header.into_any_element(),
+        }
     }
 
     /// Full-width collection reorder mode: only collection rows are shown,
@@ -705,24 +711,30 @@ impl LibraryView {
             // are skipped here (they still show in the sidebar as drop targets).
             let groups = self.collection_groups(&games, cx, true);
             let (poster_width, gap) = Self::wall_metrics(window);
+            let available = (window.viewport_size().width.as_f32() - 40.0).max(poster_width);
+            let columns = (((available + gap) / (poster_width + gap)).floor() as usize).max(1);
             let mut content = v_flex().gap_6();
             for (key, label, members) in groups {
                 if members.is_empty() {
                     continue;
                 }
                 let count = members.len();
-                let collapsed = self.wall_collapsed.contains(&key);
-                content = content.child(self.wall_section_header(&key, label, count, cx));
-                if collapsed {
-                    continue;
-                }
+                let multi_line = count > columns;
+                let collapsed = multi_line && self.wall_collapsed.contains(&key);
+                content =
+                    content.child(self.wall_section_header(&key, label, count, multi_line, cx));
+                let visible = if collapsed {
+                    &members[..columns.min(count)]
+                } else {
+                    &members[..]
+                };
                 let mut grid = div()
                     .w_full()
                     .flex()
                     .flex_wrap()
                     .gap_x(px(gap))
                     .gap_y(px(gap * 1.4));
-                for game in &members {
+                for game in visible {
                     grid = grid.child(self.poster(game, poster_width, cx));
                 }
                 content = content.child(grid);
