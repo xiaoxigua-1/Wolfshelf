@@ -802,7 +802,11 @@ impl LibraryView {
     ) -> Vec<(String, String, Vec<Game>)> {
         let store = cx.global::<data::GameLibrary>();
         let mut groups: Vec<(String, String, Vec<Game>)> = Vec::new();
-        for col in &store.collections {
+        let mut ordered: Vec<&data::Collection> = store.collections.iter().collect();
+        if !wall {
+            ordered.sort_by_key(|c| (c.nav_sort, c.name.clone()));
+        }
+        for col in ordered {
             let mut members: Vec<Game> = games
                 .iter()
                 .filter(|g| {
@@ -1240,25 +1244,35 @@ impl LibraryView {
                                 this.add_game_to_collection(drag.0.clone(), cid_drop.clone(), cx);
                             }));
 
-                        // Drag the header itself to enter collection sort mode.
+                        // Drag the header to reorder collections in the nav only.
                         let drag_title = label.clone();
                         let cid_drag = cid.clone();
                         let cid_col_drop = cid.clone();
-                        let mode_weak = cx.entity().downgrade();
+                        let drop_after = std::rc::Rc::new(std::cell::Cell::new(false));
+                        let drop_after_move = drop_after.clone();
+                        let drop_after_final = drop_after.clone();
                         header = header
                             .on_drag(CollectionDrag(cid_drag), move |_, _, _, cx| {
-                                if let Some(view) = mode_weak.upgrade() {
-                                    view.update(cx, |view, cx| view.start_collection_sort_mode(cx));
-                                }
                                 cx.new(|_| GameDragPreview {
                                     title: drag_title.clone(),
                                 })
+                            })
+                            .on_drag_move(move |event: &DragMoveEvent<CollectionDrag>, _, _| {
+                                let mid = (event.bounds.top().as_f32()
+                                    + event.bounds.bottom().as_f32())
+                                    / 2.0;
+                                drop_after_move.set(event.event.position.y.as_f32() > mid);
                             })
                             .drag_over::<CollectionDrag>(move |style, _, _, _| {
                                 style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
                             })
                             .on_drop(cx.listener(move |this, drag: &CollectionDrag, _, cx| {
-                                this.drop_collection(drag.0.clone(), cid_col_drop.clone(), cx);
+                                this.reorder_nav_collection(
+                                    drag.0.clone(),
+                                    cid_col_drop.clone(),
+                                    drop_after_final.get(),
+                                    cx,
+                                );
                             }));
 
                         let this_weak = cx.entity().downgrade();

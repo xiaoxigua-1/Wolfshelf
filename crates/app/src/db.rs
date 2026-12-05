@@ -93,7 +93,8 @@ pub async fn open() -> Result<SqlitePool, sqlx::Error> {
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
             sort INTEGER NOT NULL DEFAULT 0,
-            sort_by TEXT NOT NULL DEFAULT 'name'
+            sort_by TEXT NOT NULL DEFAULT 'name',
+            nav_sort INTEGER NOT NULL DEFAULT 0
         )",
     )
     .execute(&migrate)
@@ -102,6 +103,17 @@ pub async fn open() -> Result<SqlitePool, sqlx::Error> {
     let _ = sqlx::query("ALTER TABLE collections ADD COLUMN sort_by TEXT NOT NULL DEFAULT 'name'")
         .execute(&migrate)
         .await;
+    // Older databases use one order for both the nav and the wall; give the
+    // nav its own order, initialized from the existing wall order.
+    if sqlx::query("ALTER TABLE collections ADD COLUMN nav_sort INTEGER NOT NULL DEFAULT 0")
+        .execute(&migrate)
+        .await
+        .is_ok()
+    {
+        let _ = sqlx::query("UPDATE collections SET nav_sort = sort")
+            .execute(&migrate)
+            .await;
+    }
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS game_collections (
             game_id TEXT NOT NULL,
@@ -260,6 +272,7 @@ pub struct Collection {
     pub name: String,
     pub sort: i64,
     pub sort_by: String,
+    pub nav_sort: i64,
 }
 
 fn row_to_collection(row: &sqlx::sqlite::SqliteRow) -> Collection {
@@ -270,14 +283,17 @@ fn row_to_collection(row: &sqlx::sqlite::SqliteRow) -> Collection {
         sort_by: row
             .try_get("sort_by")
             .unwrap_or_else(|_| "name".to_string()),
+        nav_sort: row.try_get("nav_sort").unwrap_or(0),
     }
 }
 
 /// Load all collections ordered by their manual sort key.
 pub async fn load_collections(pool: &SqlitePool) -> Result<Vec<Collection>, sqlx::Error> {
-    let rows = sqlx::query("SELECT id, name, sort, sort_by FROM collections ORDER BY sort, name")
-        .fetch_all(pool)
-        .await?;
+    let rows = sqlx::query(
+        "SELECT id, name, sort, sort_by, nav_sort FROM collections ORDER BY sort, name",
+    )
+    .fetch_all(pool)
+    .await?;
     Ok(rows.iter().map(row_to_collection).collect())
 }
 
@@ -291,17 +307,27 @@ pub async fn create_collection(pool: &SqlitePool, name: &str) -> Result<Collecti
         .fetch_one(pool)
         .await
         .unwrap_or(1);
-    sqlx::query("INSERT INTO collections (id, name, sort, sort_by) VALUES (?1, ?2, ?3, 'name')")
-        .bind(&id)
-        .bind(name)
-        .bind(next_sort)
-        .execute(pool)
-        .await?;
+    let next_nav_sort: i64 =
+        sqlx::query_scalar("SELECT COALESCE(MAX(nav_sort), 0) + 1 FROM collections")
+            .fetch_one(pool)
+            .await
+            .unwrap_or(1);
+    sqlx::query(
+        "INSERT INTO collections (id, name, sort, sort_by, nav_sort)
+         VALUES (?1, ?2, ?3, 'name', ?4)",
+    )
+    .bind(&id)
+    .bind(name)
+    .bind(next_sort)
+    .bind(next_nav_sort)
+    .execute(pool)
+    .await?;
     Ok(Collection {
         id,
         name: name.to_string(),
         sort: next_sort,
         sort_by: "name".to_string(),
+        nav_sort: next_nav_sort,
     })
 }
 
@@ -323,6 +349,18 @@ pub async fn set_collection_sort(
 pub async fn reorder_collections(pool: &SqlitePool, ids: &[String]) -> Result<(), sqlx::Error> {
     for (ix, id) in ids.iter().enumerate() {
         sqlx::query("UPDATE collections SET sort = ?2 WHERE id = ?1")
+            .bind(id)
+            .bind(ix as i64)
+            .execute(pool)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Persist the nav-only collection order.
+pub async fn reorder_nav_collections(pool: &SqlitePool, ids: &[String]) -> Result<(), sqlx::Error> {
+    for (ix, id) in ids.iter().enumerate() {
+        sqlx::query("UPDATE collections SET nav_sort = ?2 WHERE id = ?1")
             .bind(id)
             .bind(ix as i64)
             .execute(pool)
@@ -543,7 +581,7 @@ mod tests {
         // Reuse the schema by opening against a temp file is overkill; inline here.
         sqlx::query("CREATE TABLE games (id TEXT PRIMARY KEY, title TEXT NOT NULL, original_name TEXT NOT NULL DEFAULT '', developer TEXT NOT NULL DEFAULT '', release_date TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'Unplayed', score INTEGER NOT NULL DEFAULT 0, playtime_secs INTEGER NOT NULL DEFAULT 0, last_played TEXT NOT NULL DEFAULT '—', poster_hue REAL NOT NULL DEFAULT 0, dir_path TEXT NOT NULL DEFAULT '', exe_path TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '', cover_path TEXT NOT NULL DEFAULT '', banner_path TEXT NOT NULL DEFAULT '', debug_log INTEGER NOT NULL DEFAULT 0, proton_version TEXT NOT NULL DEFAULT '')").execute(&pool).await.unwrap();
         sqlx::query("CREATE TABLE play_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, game_id TEXT NOT NULL, started_at TEXT NOT NULL, ended_at TEXT NOT NULL DEFAULT '', duration_secs INTEGER NOT NULL DEFAULT 0)").execute(&pool).await.unwrap();
-        sqlx::query("CREATE TABLE collections (id TEXT PRIMARY KEY, name TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0, sort_by TEXT NOT NULL DEFAULT 'name')").execute(&pool).await.unwrap();
+        sqlx::query("CREATE TABLE collections (id TEXT PRIMARY KEY, name TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0, sort_by TEXT NOT NULL DEFAULT 'name', nav_sort INTEGER NOT NULL DEFAULT 0)").execute(&pool).await.unwrap();
         sqlx::query("CREATE TABLE game_collections (game_id TEXT NOT NULL, collection_id TEXT NOT NULL, PRIMARY KEY (game_id, collection_id))").execute(&pool).await.unwrap();
         pool
     }
@@ -638,6 +676,16 @@ mod tests {
                 .unwrap();
             let loaded = load_collections(&pool).await.unwrap();
             assert_eq!(loaded[0].sort_by, "playtime");
+
+            // The nav order is independent of the wall order.
+            reorder_nav_collections(&pool, &[c2.id.clone(), c1.id.clone()])
+                .await
+                .unwrap();
+            let loaded = load_collections(&pool).await.unwrap();
+            let nav_c1 = loaded.iter().find(|c| c.id == c1.id).unwrap();
+            let nav_c2 = loaded.iter().find(|c| c.id == c2.id).unwrap();
+            assert_eq!((nav_c2.nav_sort, nav_c1.nav_sort), (0, 1));
+            assert!(nav_c1.sort < nav_c2.sort, "wall order must stay unchanged");
 
             reorder_collections(&pool, &[c2.id.clone(), c1.id.clone()])
                 .await

@@ -66,6 +66,7 @@ fn main() {
                     name: c.name,
                     sort: c.sort,
                     sort_by: c.sort_by,
+                    nav_sort: c.nav_sort,
                 })
                 .collect();
             let mut membership: std::collections::HashMap<

@@ -530,10 +530,10 @@ impl LibraryView {
                 .background_spawn(async move {
                     crate::runtime::block_on(crate::db::create_collection(&pool, &name))
                         .ok()
-                        .map(|c| (c.id, c.name, c.sort, c.sort_by))
+                        .map(|c| (c.id, c.name, c.sort, c.sort_by, c.nav_sort))
                 })
                 .await;
-            let Some((id, name, sort, sort_by)) = created else {
+            let Some((id, name, sort, sort_by, nav_sort)) = created else {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
@@ -544,6 +544,7 @@ impl LibraryView {
                         name,
                         sort,
                         sort_by,
+                        nav_sort,
                     },
                 );
                 if let Some(game_id) = game {
@@ -606,6 +607,41 @@ impl LibraryView {
         let pool = cx.global::<crate::db::Database>().0.clone();
         cx.background_spawn(async move {
             let _ = crate::runtime::block_on(crate::db::reorder_collections(&pool, &ids));
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Reorder collections in the nav only (the wall keeps its own order).
+    pub(super) fn reorder_nav_collection(
+        &mut self,
+        dragged: String,
+        target: String,
+        after: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if dragged == target {
+            return;
+        }
+        let mut ids: Vec<String> = {
+            let store = cx.global::<data::GameLibrary>();
+            let mut collections: Vec<&data::Collection> = store.collections.iter().collect();
+            collections.sort_by_key(|c| (c.nav_sort, c.name.clone()));
+            collections.iter().map(|c| c.id.clone()).collect()
+        };
+        let Some(from) = ids.iter().position(|id| id == &dragged) else {
+            return;
+        };
+        ids.remove(from);
+        let Some(to) = ids.iter().position(|id| id == &target) else {
+            return;
+        };
+        let insert_at = (to + usize::from(after)).min(ids.len());
+        ids.insert(insert_at, dragged);
+        data::GameLibrary::apply_nav_collection_order(cx, &ids);
+        let pool = cx.global::<crate::db::Database>().0.clone();
+        cx.background_spawn(async move {
+            let _ = crate::runtime::block_on(crate::db::reorder_nav_collections(&pool, &ids));
         })
         .detach();
         cx.notify();

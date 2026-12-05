@@ -82,11 +82,13 @@ pub struct Game {
 pub struct Collection {
     pub id: String,
     pub name: String,
-    /// Manual display order.
+    /// Manual display order on the game wall.
     pub sort: i64,
     /// Sort mode used by the game wall for this collection (`name`,
     /// `playtime`, `last_played`, `score`).
     pub sort_by: String,
+    /// Manual display order in the library nav.
+    pub nav_sort: i64,
 }
 
 /// App-wide game store, loaded from SQLite at startup; the add-game dialogs
@@ -283,6 +285,17 @@ impl GameLibrary {
             collection.sort = ix as i64;
         }
         store.collections = ordered;
+        cx.refresh_windows();
+    }
+
+    /// Apply the nav-only collection order without changing the wall order.
+    pub fn apply_nav_collection_order(cx: &mut gpui_kit::App, ids: &[String]) {
+        let store = cx.global_mut::<Self>();
+        for (ix, id) in ids.iter().enumerate() {
+            if let Some(collection) = store.collections.iter_mut().find(|c| &c.id == id) {
+                collection.nav_sort = ix as i64;
+            }
+        }
         cx.refresh_windows();
     }
 }
