@@ -461,11 +461,13 @@ impl Render for RecordView {
                                         ),
                                 )
                                 .child(
-                                    div()
-                                        .w(px(70.0))
-                                        .text_right()
-                                        .text_sm()
-                                        .child(t!("unit.hours", value = format!("{:.1}", g.playtime_hours)).to_string()),
+                                    div().w(px(70.0)).text_right().text_sm().child(
+                                        t!(
+                                            "unit.hours",
+                                            value = format!("{:.1}", g.playtime_hours)
+                                        )
+                                        .to_string(),
+                                    ),
                                 ),
                         );
                     }

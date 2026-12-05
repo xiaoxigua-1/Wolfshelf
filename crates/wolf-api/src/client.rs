@@ -130,7 +130,9 @@ impl Client {
         if let Ok(envelope) = serde_json::from_str::<Envelope>(&text) {
             if !envelope.success {
                 return Err(Error::Api(
-                    envelope.error.unwrap_or_else(|| "unknown error".to_string()),
+                    envelope
+                        .error
+                        .unwrap_or_else(|| "unknown error".to_string()),
                 ));
             }
         }
@@ -155,7 +157,10 @@ impl Client {
     // ----- Profiles --------------------------------------------------------
 
     pub async fn list_profiles(&self) -> Result<Vec<Profile>, Error> {
-        Ok(self.get_json::<ProfileListResponse>("/profiles").await?.profiles)
+        Ok(self
+            .get_json::<ProfileListResponse>("/profiles")
+            .await?
+            .profiles)
     }
 
     pub async fn add_profile(&self, profile: &Profile) -> Result<(), Error> {
@@ -163,17 +168,17 @@ impl Client {
     }
 
     pub async fn remove_profile(&self, id: &str) -> Result<(), Error> {
-        self.post_success(
-            "/profiles/remove",
-            &ProfileRemoveRequest { id: id.into() },
-        )
-        .await
+        self.post_success("/profiles/remove", &ProfileRemoveRequest { id: id.into() })
+            .await
     }
 
     // ----- Clients & pairing ----------------------------------------------
 
     pub async fn list_clients(&self) -> Result<Vec<PairedClient>, Error> {
-        Ok(self.get_json::<PairedClientsResponse>("/clients").await?.clients)
+        Ok(self
+            .get_json::<PairedClientsResponse>("/clients")
+            .await?
+            .clients)
     }
 
     pub async fn pending_pair_requests(&self) -> Result<Vec<PendingPairClient>, Error> {
@@ -318,7 +323,9 @@ impl Client {
         if let Ok(envelope) = serde_json::from_str::<Envelope>(&text) {
             if !envelope.success {
                 return Err(Error::Api(
-                    envelope.error.unwrap_or_else(|| "unknown error".to_string()),
+                    envelope
+                        .error
+                        .unwrap_or_else(|| "unknown error".to_string()),
                 ));
             }
         }
@@ -328,10 +335,7 @@ impl Client {
     // ----- Docker ----------------------------------------------------------
 
     /// Pull an image, returning the streamed NDJSON progress events.
-    pub async fn pull_image(
-        &self,
-        image_name: &str,
-    ) -> Result<Vec<serde_json::Value>, Error> {
+    pub async fn pull_image(&self, image_name: &str) -> Result<Vec<serde_json::Value>, Error> {
         let mut response = self
             .http
             .post(self.url("/docker/images/pull"))

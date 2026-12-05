@@ -70,8 +70,16 @@ fn is_ignored_exe(path: &Path) -> bool {
         .unwrap_or_default()
         .to_ascii_lowercase();
     [
-        "unins", "uninstall", "setup", "install", "config", "dxsetup", "vcredist", "crash",
-        "updater", "update",
+        "unins",
+        "uninstall",
+        "setup",
+        "install",
+        "config",
+        "dxsetup",
+        "vcredist",
+        "crash",
+        "updater",
+        "update",
     ]
     .iter()
     .any(|needle| name.contains(needle))

@@ -149,9 +149,7 @@ pub fn work_url(dlsite_id: &str, locale: Option<Locale>) -> String {
     } else {
         "maniax"
     };
-    let locale_part = locale
-        .map(|l| format!("?locale={l}"))
-        .unwrap_or_default();
+    let locale_part = locale.map(|l| format!("?locale={l}")).unwrap_or_default();
     format!("https://www.dlsite.com/{section}/work/=/product_id/{id}.html{locale_part}")
 }
 
@@ -617,7 +615,10 @@ fn parse_metadata(html: &str, url: &str, locale: Locale) -> GameMetadata {
     // which are not content tags, so drop those by their `options` href.
     let mut tags: Vec<String> = Vec::new();
     for a in doc.select(&sel(".tag_general")) {
-        if a.value().attr("href").is_some_and(|h| h.contains("/options/")) {
+        if a.value()
+            .attr("href")
+            .is_some_and(|h| h.contains("/options/"))
+        {
             continue;
         }
         let tag = text_of(a);
@@ -671,8 +672,8 @@ fn parse_metadata(html: &str, url: &str, locale: Locale) -> GameMetadata {
             url: fix_url(href),
         });
     }
-    if let Some(cell) = info_value(&doc, locale.series_term())
-        .or_else(|| table_field(&doc, locale.series_term()))
+    if let Some(cell) =
+        info_value(&doc, locale.series_term()).or_else(|| table_field(&doc, locale.series_term()))
         && let Some(a) = cell.select(&sel("a")).next()
     {
         let series_name = text_of(a);
@@ -921,10 +922,7 @@ mod tests {
             log::info!("description len: {}", meta.description.len());
             log::info!("tags: {:?}", meta.tags);
             log::info!("genres: {:?}", meta.genres);
-            log::info!(
-                "score: {:?}",
-                client.score(&results[0].id).await.unwrap()
-            );
+            log::info!("score: {:?}", client.score(&results[0].id).await.unwrap());
             log::info!("cover: {}", client.cover(&results[0].id).await.unwrap());
         });
     }
