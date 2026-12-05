@@ -974,11 +974,10 @@ impl LibraryView {
     /// Build the shared per-game context menu used by the list row, the poster
     /// and the detail page's "⋮" button, so all three stay in sync (vnite
     /// GameNavCM: Start/Stop → Collections → manage → separator → delete).
-    /// Filter and sort controls live at the top of the library nav instead of
-    /// above the game wall.
+    /// Filter controls live at the top of the library nav instead of above the
+    /// game wall.
     fn render_library_controls(&self, cx: &mut Context<Self>) -> Div {
         let filters = self.filters.clone();
-        let sort = self.sort;
         let this = cx.entity().downgrade();
 
         let mut developers = std::collections::BTreeSet::new();
@@ -1146,67 +1145,21 @@ impl LibraryView {
                 menu
             });
 
-        let weak_sort = this;
-        let sort_menu = Popover::new("nav-sort-menu")
-            .trigger(
-                Button::new("nav-sort")
-                    .ghost()
-                    .icon(IconName::ArrowUpDown)
-                    .tooltip(t!("sort.tooltip", sort = sort.label()).to_string()),
-            )
-            .content(move |_, _, cx| {
-                let popover = cx.entity();
-                let mut menu = v_flex().min_w(px(180.0)).gap_1();
-                menu = menu.child(
-                    div()
-                        .px_2()
-                        .pt_1()
-                        .text_xs()
-                        .opacity(0.6)
-                        .child(t!("sort.by")),
-                );
-                for by in [
-                    SortBy::Name,
-                    SortBy::Playtime,
-                    SortBy::LastPlayed,
-                    SortBy::Score,
-                ] {
-                    let lib = weak_sort.clone();
-                    let popover = popover.clone();
-                    menu = menu.child(menu_item(
-                        SharedString::from(format!("nav-sort-{}", by.id_part())),
-                        by.label(),
-                        cx,
-                        move |window, cx| {
-                            if let Some(lib) = lib.upgrade() {
-                                lib.update(cx, |l, cx| l.set_sort(by, cx));
-                            }
-                            popover.update(cx, |state, cx| state.dismiss(window, cx));
-                        },
-                    ));
-                }
-                menu
-            });
-
-        v_flex()
-            .gap_1()
+        h_flex()
+            .items_center()
+            .gap_2()
             .p_2()
             .border_b_1()
             .border_color(cx.theme().border)
             .child(
-                Input::new(&self.search)
-                    .cleanable(true)
-                    .appearance(false)
-                    .prefix(Icon::new(IconName::Search).small()),
+                div().flex_1().min_w_0().child(
+                    Input::new(&self.search)
+                        .cleanable(true)
+                        .appearance(false)
+                        .prefix(Icon::new(IconName::Search).small()),
+                ),
             )
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_1()
-                    .child(filter_menu)
-                    .child(sort_menu)
-                    .child(div().flex_1()),
-            )
+            .child(filter_menu)
     }
 
     /// Wrap one nav collection (header + visible rows) so the whole group is a
