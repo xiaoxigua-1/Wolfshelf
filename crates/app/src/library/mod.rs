@@ -20,6 +20,7 @@ use gpui_kit::{prelude::FluentBuilder as _, *};
 use rust_i18n::t;
 
 mod actions;
+mod components;
 mod detail;
 mod dialogs;
 mod helpers;

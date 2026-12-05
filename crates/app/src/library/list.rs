@@ -1,12 +1,11 @@
 //! Library list, showcase poster wall, selection bar, and drag & drop.
 
 use super::*;
-use crate::app::menu_item;
 use crate::data::{self, Game, PlayStatus};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme, Icon, StyledExt, button::Button, h_flex, input::Input, menu::PopupMenuItem,
-    popover::Popover, tag::Tag, tooltip::Tooltip, v_flex,
+    popover::Popover, tooltip::Tooltip, v_flex,
 };
 use rust_i18n::t;
 
@@ -22,12 +21,7 @@ impl LibraryView {
             .items_center()
             .gap_3()
             .child(div().text_sm().font_semibold().child(label))
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(format!("{count}")),
-            )
+            .child(components::count_label(count, cx))
             .child(
                 div()
                     .flex_1()
@@ -69,36 +63,8 @@ impl LibraryView {
         let menu_running = self.running.contains(&id);
         let play_id = id.clone();
         let menu_weak = cx.entity().downgrade();
-        let initials: String = game
-            .title
-            .split_whitespace()
-            .take(2)
-            .filter_map(|w| w.chars().next())
-            .collect();
         let group_name = SharedString::from(format!("poster-{scope}-{id}"));
-        // Render the cached cover image when available; otherwise a placeholder.
-        let art: AnyElement = if let Some(path) = Self::cover_path_for(game) {
-            img(path)
-                .w_full()
-                .h_full()
-                .object_fit(ObjectFit::Cover)
-                .rounded(px(10.0))
-                .into_any_element()
-        } else {
-            div()
-                .w_full()
-                .h_full()
-                .rounded(px(10.0))
-                .bg(game.poster)
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_2xl()
-                .font_bold()
-                .text_color(hsla(0.0, 0.0, 1.0, 0.75))
-                .child(initials)
-                .into_any_element()
-        };
+        let art = components::game_cover(game, true);
         v_flex().gap_1().w(px(width)).flex_shrink_0().child(
             div()
                 .id(SharedString::from(format!("poster-{scope}-{id}")))
@@ -407,12 +373,7 @@ impl LibraryView {
                     .font_semibold()
                     .child(Self::capitalize_first(&label)),
             )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(format!("{count}")),
-            );
+            .child(components::count_label(count, cx));
 
         let toggle = collapsible.then(|| {
             div()
@@ -466,56 +427,9 @@ impl LibraryView {
                 .unwrap_or(SortBy::Name),
             None => self.all_games_sort,
         };
-        let weak_sort = cx.entity().downgrade();
         let sort_target = collection_id.clone();
         let sort_key = sort_target.clone().unwrap_or_else(|| "__all__".to_string());
-        let sort_menu = Popover::new(SharedString::from(format!("wall-sort-{sort_key}")))
-            .trigger(
-                Button::new(SharedString::from(format!("wall-sort-btn-{sort_key}")))
-                    .ghost()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .label(t!("sort.current", sort = sort.label()).to_uppercase())
-                    .tooltip(t!("sort.tooltip", sort = sort.label()).to_string()),
-            )
-            .content(move |_, _, cx| {
-                let popover = cx.entity();
-                let mut menu = v_flex().min_w(px(170.0)).gap_1();
-                menu = menu.child(
-                    div()
-                        .px_2()
-                        .pt_1()
-                        .text_xs()
-                        .opacity(0.6)
-                        .child(t!("sort.by")),
-                );
-                for by in [
-                    SortBy::Name,
-                    SortBy::Playtime,
-                    SortBy::LastPlayed,
-                    SortBy::Score,
-                ] {
-                    let lib = weak_sort.clone();
-                    let target = sort_target.clone();
-                    let popover = popover.clone();
-                    let item_key = sort_target.clone().unwrap_or_else(|| "__all__".to_string());
-                    menu = menu.child(menu_item(
-                        SharedString::from(format!("wall-sort-{item_key}-{}", by.id_part())),
-                        by.label(),
-                        cx,
-                        move |window, cx| {
-                            if let Some(lib) = lib.upgrade() {
-                                lib.update(cx, |l, cx| match target.clone() {
-                                    Some(cid) => l.set_collection_sort(cid, by, cx),
-                                    None => l.set_all_games_sort(by, cx),
-                                });
-                            }
-                            popover.update(cx, |state, cx| state.dismiss(window, cx));
-                        },
-                    ));
-                }
-                menu
-            });
+        let sort_menu = components::sort_menu(sort_key, sort, sort_target, cx);
 
         let header = header.child(sort_menu);
         let drag_target = collection_id
@@ -524,46 +438,7 @@ impl LibraryView {
         let header = if let Some(target) = drag_target {
             // Remaining space doubles as the drag affordance: hovering the zone
             // reveals a hamburger, and the whole header is draggable.
-            let drag_group = SharedString::from(format!("wall-drag-{key}"));
-            let drag_hint = div()
-                .id(SharedString::from(format!("wall-drag-hint-{key}")))
-                .group(drag_group.clone())
-                .flex_1()
-                .relative()
-                .h(px(24.0))
-                .px_2()
-                .rounded(px(4.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .hover(|s| s.bg(cx.theme().secondary))
-                .tooltip(|window, cx| {
-                    Tooltip::new(t!("collection.drag_hint").to_string()).build(window, cx)
-                })
-                .on_click(cx.listener(|this, _, _, cx| this.start_collection_sort_mode(cx)))
-                .child(
-                    div()
-                        .w_full()
-                        .h(px(1.0))
-                        .rounded_full()
-                        .bg(cx.theme().border)
-                        .group_hover(drag_group.clone(), |s| s.h(px(3.0)).bg(cx.theme().primary)),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .px_1()
-                        .rounded(px(4.0))
-                        .bg(cx.theme().secondary)
-                        .opacity(0.0)
-                        .group_hover(drag_group, |s| s.opacity(1.0))
-                        .child(
-                            Icon::new(IconName::Menu)
-                                .size(px(14.0))
-                                .text_color(cx.theme().muted_foreground),
-                        ),
-                );
+            let drag_hint = components::drag_handle(key, cx);
 
             let drag_title = label;
             let drag_row = target.clone();
@@ -631,67 +506,9 @@ impl LibraryView {
 
         let mut rows = v_flex().w_full().gap_1();
         for (id, name, count) in collections {
-            let drag_title = name.clone();
-            let drag_id = id.clone();
-            let weak_drag = cx.entity().downgrade();
-            let drag_start_id = id.clone();
-            let row = h_flex()
-                .id(SharedString::from(format!("collection-sort-row-{id}")))
-                .w_full()
-                .h(px(40.0))
-                .items_center()
-                .gap_3()
-                .px_3()
-                .rounded(px(6.0))
-                .bg(cx.theme().secondary)
-                .cursor_grab()
-                .hover(|s| s.bg(cx.theme().secondary_hover))
-                .child(
-                    Icon::new(IconName::Menu)
-                        .size(px(15.0))
-                        .text_color(cx.theme().muted_foreground),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_sm()
-                        .font_semibold()
-                        .child(name),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(format!("{count}")),
-                )
-                .on_drag(CollectionDrag(drag_id), move |_, _, _, cx| {
-                    if let Some(view) = weak_drag.upgrade() {
-                        view.update(cx, |view, cx| {
-                            view.collection_sort_dragging = Some(drag_start_id.clone());
-                            view.collection_sort_hover = None;
-                            cx.notify();
-                        });
-                    }
-                    cx.new(|_| GameDragPreview {
-                        title: drag_title.clone(),
-                    })
-                })
-                .on_drop(cx.listener(|this, _: &CollectionDrag, _, cx| {
-                    this.end_collection_drag(cx);
-                }));
-
-            let row = if cx.has_active_drag()
-                && self.collection_sort_dragging.as_deref() == Some(id.as_str())
-            {
-                row.opacity(0.35)
-                    .border_1()
-                    .border_dashed()
-                    .border_color(cx.theme().primary)
-            } else {
-                row
-            };
-            rows = rows.child(row);
+            let dimmed = cx.has_active_drag()
+                && self.collection_sort_dragging.as_deref() == Some(id.as_str());
+            rows = rows.child(components::collection_sort_row(id, name, count, dimmed, cx));
         }
 
         let weak_cancel = cx.entity().downgrade();
@@ -1110,40 +927,21 @@ impl LibraryView {
                         .gap_x(px(8.0))
                         .gap_y(px(4.0));
                     for (ix, value) in values.iter().enumerate() {
-                        let lib = weak_filter.clone();
                         let game_filter = GameFilter {
                             field,
                             value: value.clone(),
                         };
                         let checked = filters.iter().any(|f| f == &game_filter);
-                        let tag = if checked {
-                            Tag::primary()
-                        } else {
-                            Tag::secondary().outline()
-                        };
-                        let mut cell = div()
-                            .id(SharedString::from(format!(
-                                "nav-filter-cell-{}-{ix}-{value}",
-                                field.id_part()
-                            )))
-                            .cursor_pointer()
-                            .on_click(move |_, _, cx| {
-                                if let Some(lib) = lib.upgrade() {
-                                    lib.update(cx, |l, cx| {
-                                        l.set_filter_enabled(game_filter.clone(), !checked, cx)
-                                    });
-                                }
-                            })
-                            .child(tag.child(
-                                div().max_w(px(item_width)).truncate().child(value.clone()),
-                            ));
-                        if text_width(value) + 36.0 > item_width {
-                            let tip = value.clone();
-                            cell = cell.tooltip(move |window, cx| {
-                                Tooltip::new(tip.clone()).build(window, cx)
-                            });
-                        }
-                        group = group.child(cell);
+                        let needs_tooltip = text_width(value) + 36.0 > item_width;
+                        group = group.child(components::filter_tag(
+                            field,
+                            value.clone(),
+                            ix,
+                            checked,
+                            item_width,
+                            needs_tooltip,
+                            weak_filter.clone(),
+                        ));
                     }
                     menu = menu.child(group);
                 }
@@ -1191,7 +989,7 @@ impl LibraryView {
                 if let Some(view) = weak.upgrade() {
                     let cid = cid.clone();
                     window.defer(cx, move |_, cx| {
-                        let _ = view.update(cx, |view, cx| {
+                        let _ = view.update(cx, |view, _| {
                             if view.nav_group_bounds.get(&cid).copied() != Some((top, bottom)) {
                                 view.nav_group_bounds.insert(cid, (top, bottom));
                             }

@@ -18,6 +18,13 @@ use gpui_kit::component::{
 };
 use rust_i18n::t;
 
+/// Standard Cancel / primary Save footer shared by the library dialogs.
+fn dialog_footer(save_id: &'static str, save_label: impl Into<SharedString>) -> DialogFooter {
+    DialogFooter::new()
+        .child(DialogClose::new().trigger(|button| button.label(t!("common.cancel"))))
+        .child(DialogAction::new().child(Button::new(save_id).primary().label(save_label)))
+}
+
 impl LibraryView {
     pub(super) fn pick_path_into(
         target: Entity<InputState>,
@@ -419,19 +426,7 @@ impl LibraryView {
                             ),
                         ),
                 )
-                .footer(
-                    DialogFooter::new()
-                        .child(
-                            DialogClose::new().trigger(|button| button.label(t!("common.cancel"))),
-                        )
-                        .child(
-                            DialogAction::new().child(
-                                Button::new("properties-save")
-                                    .primary()
-                                    .label(t!("common.save")),
-                            ),
-                        ),
-                )
+                .footer(dialog_footer("properties-save", t!("common.save")))
                 .on_ok(move |_, _, cx| {
                     let Some(mut game) = data::GameLibrary::game(cx, &gid_ok) else {
                         return true;
@@ -681,19 +676,7 @@ impl LibraryView {
                 .title(t!("collection.new"))
                 .width(px(360.0))
                 .child(Input::new(&input_for_build))
-                .footer(
-                    DialogFooter::new()
-                        .child(
-                            DialogClose::new().trigger(|button| button.label(t!("common.cancel"))),
-                        )
-                        .child(
-                            DialogAction::new().child(
-                                Button::new("collection-create-save")
-                                    .primary()
-                                    .label(t!("common.create")),
-                            ),
-                        ),
-                )
+                .footer(dialog_footer("collection-create-save", t!("common.create")))
                 .on_ok({
                     let input = input.clone();
                     let weak = weak.clone();
@@ -731,19 +714,7 @@ impl LibraryView {
                 .title(t!("collection.rename"))
                 .width(px(360.0))
                 .child(Input::new(&input_for_build))
-                .footer(
-                    DialogFooter::new()
-                        .child(
-                            DialogClose::new().trigger(|button| button.label(t!("common.cancel"))),
-                        )
-                        .child(
-                            DialogAction::new().child(
-                                Button::new("collection-rename-save")
-                                    .primary()
-                                    .label(t!("common.rename")),
-                            ),
-                        ),
-                )
+                .footer(dialog_footer("collection-rename-save", t!("common.rename")))
                 .on_ok({
                     let input = input.clone();
                     let weak = weak.clone();

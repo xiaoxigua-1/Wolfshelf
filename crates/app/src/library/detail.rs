@@ -70,39 +70,14 @@ impl LibraryView {
     /// Cover art at a fixed size: the cached image when available, otherwise a
     /// deterministic colored placeholder with the game's initials.
     pub(super) fn cover_art(&self, game: &Game, w: Pixels, h: Pixels) -> AnyElement {
-        if let Some(path) = Self::cover_path_for(game) {
-            img(path)
-                .w(w)
-                .h(h)
-                .flex_shrink_0()
-                .rounded(px(10.0))
-                .object_fit(ObjectFit::Cover)
-                .into_any_element()
-        } else {
-            let initials: String = game
-                .title
-                .split_whitespace()
-                .take(2)
-                .filter_map(|word| word.chars().next())
-                .collect();
-            div()
-                .w(w)
-                .h(h)
-                .flex_shrink_0()
-                .rounded(px(10.0))
-                .bg(game.poster)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    div()
-                        .text_xl()
-                        .font_bold()
-                        .text_color(hsla(0.0, 0.0, 1.0, 0.75))
-                        .child(initials),
-                )
-                .into_any_element()
-        }
+        div()
+            .w(w)
+            .h(h)
+            .flex_shrink_0()
+            .rounded(px(10.0))
+            .overflow_hidden()
+            .child(super::components::game_cover(game, false))
+            .into_any_element()
     }
 
     /// Cover size for the detail header, scaled from the window width so it
