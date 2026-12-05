@@ -1259,46 +1259,25 @@ impl LibraryView {
                             .child(t!("collection.title")),
                     )
                     .child(
-                        h_flex()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .id("nav-sort-collections")
-                                    .px_1()
-                                    .py_0p5()
-                                    .rounded(px(4.0))
-                                    .cursor_pointer()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .hover(|s| s.text_color(cx.theme().primary))
-                                    .tooltip(|window, cx| {
-                                        Tooltip::new(t!("collection.sort_title").to_string())
-                                            .build(window, cx)
-                                    })
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.start_collection_sort_mode(cx)
-                                    }))
-                                    .child(Icon::new(IconName::Menu).size(px(14.0))),
-                            )
-                            .child(
-                                div()
-                                    .id("nav-new-collection")
-                                    .px_2()
-                                    .py_0p5()
-                                    .rounded_full()
-                                    .text_xs()
-                                    .cursor_pointer()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .hover(|s| s.text_color(cx.theme().primary))
-                                    .child(t!("collection.new_button"))
-                                    .on_click(move |_, window, cx| {
-                                        if let Some(view) = this_weak.upgrade() {
-                                            view.update(cx, |v, cx| {
-                                                v.prompt_new_collection(None, window, cx)
-                                            });
-                                        }
-                                    }),
-                            ),
+                        h_flex().items_center().gap_1().child(
+                            div()
+                                .id("nav-new-collection")
+                                .px_2()
+                                .py_0p5()
+                                .rounded_full()
+                                .text_xs()
+                                .cursor_pointer()
+                                .text_color(cx.theme().muted_foreground)
+                                .hover(|s| s.text_color(cx.theme().primary))
+                                .child(t!("collection.new_button"))
+                                .on_click(move |_, window, cx| {
+                                    if let Some(view) = this_weak.upgrade() {
+                                        view.update(cx, |v, cx| {
+                                            v.prompt_new_collection(None, window, cx)
+                                        });
+                                    }
+                                }),
+                        ),
                     ),
             );
         }
