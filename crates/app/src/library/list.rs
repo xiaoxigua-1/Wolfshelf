@@ -454,6 +454,8 @@ impl LibraryView {
             .trigger(
                 Button::new(SharedString::from(format!("wall-sort-btn-{cid}")))
                     .ghost()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
                     .label(t!("sort.current", sort = sort.label()).to_uppercase())
                     .tooltip(t!("sort.tooltip", sort = sort.label()).to_string()),
             )
