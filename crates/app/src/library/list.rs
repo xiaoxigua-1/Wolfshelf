@@ -859,11 +859,11 @@ impl LibraryView {
                 label,
                 count: members.len(),
                 collapsed,
-                collection_id,
+                collection_id: collection_id.clone(),
             });
             if !collapsed {
                 for g in members {
-                    entries.push(ListEntry::Row(g));
+                    entries.push(ListEntry::Row(g, collection_id.clone()));
                 }
             }
         }
@@ -875,7 +875,7 @@ impl LibraryView {
         let sel = self.selected.as_deref()?;
         self.list_layout(cx)
             .iter()
-            .position(|e| matches!(e, ListEntry::Row(g) if g.id == sel))
+            .position(|e| matches!(e, ListEntry::Row(g, _) if g.id == sel))
     }
 
     /// Build the shared per-game context menu used by the list row, the poster
@@ -1246,23 +1246,36 @@ impl LibraryView {
 
                         // Drag the header to reorder collections in the nav only.
                         let drag_title = label.clone();
+                        let drag_weak = cx.entity().downgrade();
+                        let rows_weak = cx.entity().downgrade();
+                        let cid_target = cid.clone();
                         let cid_drag = cid.clone();
-                        let cid_col_drop = cid.clone();
                         header = header
                             .on_drag(CollectionDrag(cid_drag), move |_, _, _, cx| {
+                                if let Some(view) = drag_weak.upgrade() {
+                                    view.update(cx, |view, cx| view.clear_nav_drag_hover(cx));
+                                }
                                 cx.new(|_| GameDragPreview {
                                     title: drag_title.clone(),
                                 })
                             })
+                            .on_drag_move(move |event: &DragMoveEvent<CollectionDrag>, _, cx| {
+                                let dragged = event.drag(cx).0.clone();
+                                if let Some(view) = rows_weak.upgrade() {
+                                    view.update(cx, |view, cx| {
+                                        view.reorder_nav_collection(
+                                            dragged.clone(),
+                                            cid_target.clone(),
+                                            cx,
+                                        )
+                                    });
+                                }
+                            })
                             .drag_over::<CollectionDrag>(move |style, _, _, _| {
                                 style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
                             })
-                            .on_drop(cx.listener(move |this, drag: &CollectionDrag, _, cx| {
-                                this.reorder_nav_collection(
-                                    drag.0.clone(),
-                                    cid_col_drop.clone(),
-                                    cx,
-                                );
+                            .on_drop(cx.listener(|this, _: &CollectionDrag, _, cx| {
+                                this.clear_nav_drag_hover(cx);
                             }));
 
                         let this_weak = cx.entity().downgrade();
@@ -1323,7 +1336,7 @@ impl LibraryView {
                         list = list.child(header);
                     }
                 }
-                ListEntry::Row(game) => {
+                ListEntry::Row(game, collection_id) => {
                     let id = game.id.clone();
                     let selected = self.selected.as_deref() == Some(id.as_str());
                     let selecting = self.selecting;
@@ -1413,6 +1426,29 @@ impl LibraryView {
                         .on_click(cx.listener(move |this, event, window, cx| {
                             this.handle_game_click(&id, event, window, cx)
                         }));
+                    if let Some(cid) = collection_id.clone() {
+                        let target_weak = cx.entity().downgrade();
+                        let cid_target = cid;
+                        row = row
+                            .on_drag_move(move |event: &DragMoveEvent<CollectionDrag>, _, cx| {
+                                let dragged = event.drag(cx).0.clone();
+                                if let Some(view) = target_weak.upgrade() {
+                                    view.update(cx, |view, cx| {
+                                        view.reorder_nav_collection(
+                                            dragged.clone(),
+                                            cid_target.clone(),
+                                            cx,
+                                        )
+                                    });
+                                }
+                            })
+                            .drag_over::<CollectionDrag>(move |style, _, _, _| {
+                                style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
+                            })
+                            .on_drop(cx.listener(|this, _: &CollectionDrag, _, cx| {
+                                this.clear_nav_drag_hover(cx);
+                            }));
+                    }
                     if selected {
                         row = row.font_semibold();
                     }
