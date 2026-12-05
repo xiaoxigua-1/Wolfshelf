@@ -447,26 +447,31 @@ impl LibraryView {
             .px_1()
             .child(lead);
 
-        let Some(cid) = collection_id else {
+        let all_games = key == "col:__all__";
+        if collection_id.is_none() && !all_games {
             let header = header.child(div().flex_1());
             return match toggle {
                 Some(toggle) => header.child(toggle).into_any_element(),
                 None => header.into_any_element(),
             };
-        };
+        }
 
-        let sort = cx
-            .global::<data::GameLibrary>()
-            .collections
-            .iter()
-            .find(|c| c.id == cid)
-            .map(|c| SortBy::from_id(&c.sort_by))
-            .unwrap_or(SortBy::Name);
+        let sort = match &collection_id {
+            Some(cid) => cx
+                .global::<data::GameLibrary>()
+                .collections
+                .iter()
+                .find(|c| &c.id == cid)
+                .map(|c| SortBy::from_id(&c.sort_by))
+                .unwrap_or(SortBy::Name),
+            None => self.all_games_sort,
+        };
         let weak_sort = cx.entity().downgrade();
-        let sort_id = cid.clone();
-        let sort_menu = Popover::new(SharedString::from(format!("wall-sort-{cid}")))
+        let sort_target = collection_id.clone();
+        let sort_key = sort_target.clone().unwrap_or_else(|| "__all__".to_string());
+        let sort_menu = Popover::new(SharedString::from(format!("wall-sort-{sort_key}")))
             .trigger(
-                Button::new(SharedString::from(format!("wall-sort-btn-{cid}")))
+                Button::new(SharedString::from(format!("wall-sort-btn-{sort_key}")))
                     .ghost()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
@@ -491,15 +496,19 @@ impl LibraryView {
                     SortBy::Score,
                 ] {
                     let lib = weak_sort.clone();
-                    let cid = sort_id.clone();
+                    let target = sort_target.clone();
                     let popover = popover.clone();
+                    let item_key = sort_target.clone().unwrap_or_else(|| "__all__".to_string());
                     menu = menu.child(menu_item(
-                        SharedString::from(format!("wall-sort-{}-{}", cid, by.id_part())),
+                        SharedString::from(format!("wall-sort-{item_key}-{}", by.id_part())),
                         by.label(),
                         cx,
                         move |window, cx| {
                             if let Some(lib) = lib.upgrade() {
-                                lib.update(cx, |l, cx| l.set_collection_sort(cid.clone(), by, cx));
+                                lib.update(cx, |l, cx| match target.clone() {
+                                    Some(cid) => l.set_collection_sort(cid, by, cx),
+                                    None => l.set_all_games_sort(by, cx),
+                                });
                             }
                             popover.update(cx, |state, cx| state.dismiss(window, cx));
                         },
@@ -508,64 +517,83 @@ impl LibraryView {
                 menu
             });
 
-        // Remaining space doubles as the drag affordance: hovering the zone
-        // reveals a hamburger, and the whole header is draggable.
-        let drag_group = SharedString::from(format!("wall-drag-{key}"));
-        let drag_hint = div()
-            .id(SharedString::from(format!("wall-drag-hint-{key}")))
-            .group(drag_group.clone())
-            .flex_1()
-            .h(px(24.0))
-            .px_2()
-            .rounded(px(4.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .cursor_pointer()
-            .hover(|s| s.bg(cx.theme().secondary))
-            .tooltip(|window, cx| {
-                Tooltip::new(t!("collection.drag_hint").to_string()).build(window, cx)
-            })
-            .on_click(cx.listener(|this, _, _, cx| this.start_collection_sort_mode(cx)))
-            .child(
-                div()
-                    .w(px(32.0))
-                    .h(px(2.0))
-                    .rounded_full()
-                    .bg(cx.theme().border)
-                    .group_hover(drag_group, |s| s.h(px(4.0)).bg(cx.theme().primary)),
-            );
+        let header = header.child(sort_menu);
+        let header = if let Some(cid) = collection_id {
+            // Remaining space doubles as the drag affordance: hovering the zone
+            // reveals a hamburger, and the whole header is draggable.
+            let drag_group = SharedString::from(format!("wall-drag-{key}"));
+            let drag_hint = div()
+                .id(SharedString::from(format!("wall-drag-hint-{key}")))
+                .group(drag_group.clone())
+                .flex_1()
+                .relative()
+                .h(px(24.0))
+                .px_2()
+                .rounded(px(4.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(|s| s.bg(cx.theme().secondary))
+                .tooltip(|window, cx| {
+                    Tooltip::new(t!("collection.drag_hint").to_string()).build(window, cx)
+                })
+                .on_click(cx.listener(|this, _, _, cx| this.start_collection_sort_mode(cx)))
+                .child(
+                    div()
+                        .w_full()
+                        .h(px(1.0))
+                        .rounded_full()
+                        .bg(cx.theme().border)
+                        .group_hover(drag_group.clone(), |s| s.h(px(3.0)).bg(cx.theme().primary)),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .px_1()
+                        .rounded(px(4.0))
+                        .bg(cx.theme().secondary)
+                        .opacity(0.0)
+                        .group_hover(drag_group, |s| s.opacity(1.0))
+                        .child(
+                            Icon::new(IconName::Menu)
+                                .size(px(14.0))
+                                .text_color(cx.theme().muted_foreground),
+                        ),
+                );
 
-        let drag_title = label;
-        let drag_row = cid.clone();
-        let cid_drag = cid.clone();
-        let cid_drop = cid;
-        let mode_weak = cx.entity().downgrade();
-        let drag_hint =
-            drag_hint
-                .cursor_grab()
-                .on_drag(CollectionDrag(cid_drag), move |_, _, _, cx| {
-                    let drag_row = drag_row.clone();
-                    if let Some(view) = mode_weak.upgrade() {
-                        view.update(cx, |view, cx| {
-                            view.start_collection_sort_mode(cx);
-                            view.collection_sort_dragging = Some(drag_row);
-                            cx.notify();
-                        });
-                    }
-                    cx.new(|_| GameDragPreview {
-                        title: drag_title.clone(),
-                    })
-                });
-        let header = header
-            .child(sort_menu)
-            .child(drag_hint)
-            .drag_over::<CollectionDrag>(move |style, _, _, _| {
-                style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
-            })
-            .on_drop(cx.listener(move |this, drag: &CollectionDrag, _, cx| {
-                this.drop_collection(drag.0.clone(), cid_drop.clone(), cx);
-            }));
+            let drag_title = label;
+            let drag_row = cid.clone();
+            let cid_drag = cid.clone();
+            let cid_drop = cid;
+            let mode_weak = cx.entity().downgrade();
+            let drag_hint =
+                drag_hint
+                    .cursor_grab()
+                    .on_drag(CollectionDrag(cid_drag), move |_, _, _, cx| {
+                        let drag_row = drag_row.clone();
+                        if let Some(view) = mode_weak.upgrade() {
+                            view.update(cx, |view, cx| {
+                                view.start_collection_sort_mode(cx);
+                                view.collection_sort_dragging = Some(drag_row);
+                                cx.notify();
+                            });
+                        }
+                        cx.new(|_| GameDragPreview {
+                            title: drag_title.clone(),
+                        })
+                    });
+            header
+                .child(drag_hint)
+                .drag_over::<CollectionDrag>(move |style, _, _, _| {
+                    style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
+                })
+                .on_drop(cx.listener(move |this, drag: &CollectionDrag, _, cx| {
+                    this.drop_collection(drag.0.clone(), cid_drop.clone(), cx);
+                }))
+        } else {
+            header.child(div().flex_1())
+        };
         match toggle {
             Some(toggle) => header.child(toggle).into_any_element(),
             None => header.into_any_element(),
@@ -846,7 +874,7 @@ impl LibraryView {
         }
         let mut all: Vec<Game> = games.to_vec();
         if wall {
-            SortBy::Name.apply(&mut all);
+            self.all_games_sort.apply(&mut all);
         } else {
             self.sort.apply(&mut all);
         }

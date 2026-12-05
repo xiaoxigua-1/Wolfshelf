@@ -225,6 +225,8 @@ pub struct LibraryView {
     collapsed: HashSet<String>,
     /// Collapsed group keys on the game wall (independent of the nav).
     wall_collapsed: HashSet<String>,
+    /// Sort mode for the wall's All games section.
+    all_games_sort: SortBy,
     /// Whether each wall group wraps onto more than one poster row.
     wall_multiline: HashMap<String, bool>,
     /// Collection and half currently hovered while dragging in the nav.
@@ -313,6 +315,7 @@ impl LibraryView {
             sync_pending: false,
             collapsed: HashSet::new(),
             wall_collapsed: HashSet::new(),
+            all_games_sort: SortBy::from_id(&crate::settings::Settings::load().wall_all_sort),
             wall_multiline: HashMap::new(),
             nav_drag_hover: None,
             nav_group_bounds: HashMap::new(),
@@ -408,6 +411,14 @@ impl LibraryView {
 
     pub fn set_sort(&mut self, sort: SortBy, cx: &mut Context<Self>) {
         self.sort = sort;
+        cx.notify();
+    }
+
+    pub(super) fn set_all_games_sort(&mut self, sort: SortBy, cx: &mut Context<Self>) {
+        self.all_games_sort = sort;
+        let mut settings = crate::settings::Settings::load();
+        settings.wall_all_sort = sort.id_part().to_string();
+        settings.save();
         cx.notify();
     }
 

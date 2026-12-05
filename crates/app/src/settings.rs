@@ -28,6 +28,8 @@ pub struct Settings {
     pub wolf_socket: String,
     /// Docker image used to launch games; left empty until a galgame image exists.
     pub wolf_image: String,
+    /// Sort mode for the game wall's synthetic All games section.
+    pub wall_all_sort: String,
 }
 
 impl Default for Settings {
@@ -44,6 +46,7 @@ impl Default for Settings {
             wolf_api_url: "http://127.0.0.1:47989".to_string(),
             wolf_socket: String::new(),
             wolf_image: String::new(),
+            wall_all_sort: "name".to_string(),
         }
     }
 }
