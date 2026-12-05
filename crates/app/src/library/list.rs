@@ -1138,6 +1138,7 @@ impl LibraryView {
         if let Some(cid) = collection_id {
             let weak = cx.entity().downgrade();
             let target = cid.clone();
+            let target_drop = cid.clone();
             group = group
                 .on_drag_move(move |event: &DragMoveEvent<CollectionDrag>, _, cx| {
                     let dragged = event.drag(cx).0.clone();
@@ -1145,16 +1146,36 @@ impl LibraryView {
                     let after = event.event.position.y.as_f32() > mid;
                     if let Some(view) = weak.upgrade() {
                         view.update(cx, |view, cx| {
-                            view.reorder_nav_collection(dragged.clone(), target.clone(), after, cx)
+                            if dragged == target {
+                                view.clear_nav_drag_hover(cx);
+                            } else {
+                                view.set_nav_drag_hover(target.clone(), after, cx);
+                            }
                         });
                     }
                 })
                 .drag_over::<CollectionDrag>(move |style, _, _, _| {
                     style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
                 })
-                .on_drop(
-                    cx.listener(|this, _: &CollectionDrag, _, cx| this.clear_nav_drag_hover(cx)),
+                .on_drop(cx.listener(move |this, drag: &CollectionDrag, _, cx| {
+                    this.drop_nav_collection(drag.0.clone(), target_drop.clone(), cx);
+                }));
+            if cx.has_active_drag()
+                && let Some((hovered, after)) = self.nav_drag_hover.as_ref()
+                && hovered == &cid
+            {
+                group = group.relative().child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .w_full()
+                        .h(px(2.0))
+                        .rounded_full()
+                        .bg(cx.theme().primary)
+                        .when(*after, |s| s.bottom_0())
+                        .when(!*after, |s| s.top_0()),
                 );
+            }
         }
         group
     }

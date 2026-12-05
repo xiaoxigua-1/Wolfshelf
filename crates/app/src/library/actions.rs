@@ -642,12 +642,41 @@ impl LibraryView {
         let insert_at = (to + usize::from(after)).min(ids.len());
         ids.insert(insert_at, dragged);
         data::GameLibrary::apply_nav_collection_order(cx, &ids);
-        self.nav_drag_hover = Some((target, after));
         let pool = cx.global::<crate::db::Database>().0.clone();
         cx.background_spawn(async move {
             let _ = crate::runtime::block_on(crate::db::reorder_nav_collections(&pool, &ids));
         })
         .detach();
+        cx.notify();
+    }
+
+    /// Show where a dragged nav collection would land without reordering yet.
+    pub(super) fn set_nav_drag_hover(
+        &mut self,
+        target: String,
+        after: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.nav_drag_hover.as_ref() == Some(&(target.clone(), after)) {
+            return;
+        }
+        self.nav_drag_hover = Some((target, after));
+        cx.notify();
+    }
+
+    /// Commit the drop using the recorded insertion half, then clear it.
+    pub(super) fn drop_nav_collection(
+        &mut self,
+        dragged: String,
+        target: String,
+        cx: &mut Context<Self>,
+    ) {
+        let after = match &self.nav_drag_hover {
+            Some((hovered, after)) if hovered == &target => *after,
+            _ => false,
+        };
+        self.nav_drag_hover = None;
+        self.reorder_nav_collection(dragged, target, after, cx);
         cx.notify();
     }
 
