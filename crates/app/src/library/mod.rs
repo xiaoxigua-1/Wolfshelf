@@ -457,20 +457,10 @@ impl LibraryView {
         games
     }
 
-    /// Games shown on the wall: only the search query applies; the nav filter
-    /// and nav sort do not affect the wall (each collection sorts itself).
+    /// Games shown on the wall: the nav search, filter and sort do not apply
+    /// here; each collection sorts itself.
     fn wall_games(&self, cx: &App) -> Vec<Game> {
-        let q = self.query.trim().to_lowercase();
-        cx.global::<data::GameLibrary>()
-            .games
-            .iter()
-            .filter(|g| {
-                q.is_empty()
-                    || g.title.to_lowercase().contains(&q)
-                    || g.original_name.to_lowercase().contains(&q)
-            })
-            .cloned()
-            .collect()
+        cx.global::<data::GameLibrary>().games.clone()
     }
 }
 
