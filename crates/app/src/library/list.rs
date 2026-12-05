@@ -681,7 +681,9 @@ impl LibraryView {
                     this.end_collection_drag(cx);
                 }));
 
-            let row = if self.collection_sort_dragging.as_deref() == Some(id.as_str()) {
+            let row = if cx.has_active_drag()
+                && self.collection_sort_dragging.as_deref() == Some(id.as_str())
+            {
                 row.opacity(0.35)
                     .border_1()
                     .border_dashed()
@@ -724,6 +726,10 @@ impl LibraryView {
             .size_full()
             .p_6()
             .gap_4()
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| this.end_collection_drag(cx)),
+            )
             .child(actions)
             .child(
                 div()
@@ -1194,16 +1200,23 @@ impl LibraryView {
                 }
             });
         }
+        let nav_sort_locked = self.collection_sort_mode;
         let mut group = base
             .id(SharedString::from(format!("nav-group-{key}")))
             .w_full()
             .children(children);
         group = group
             .drag_over::<CollectionDrag>(move |style, _, _, _| {
-                style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
+                if nav_sort_locked {
+                    style
+                } else {
+                    style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
+                }
             })
             .on_drop(cx.listener(|this, drag: &CollectionDrag, _, cx| {
-                this.commit_nav_drag(drag.0.clone(), cx)
+                if !this.collection_sort_mode {
+                    this.commit_nav_drag(drag.0.clone(), cx);
+                }
             }));
         if let Some(cid) = collection_id {
             if cx.has_active_drag()
@@ -1550,6 +1563,9 @@ impl LibraryView {
                 let dragged = event.drag(cx).0.clone();
                 if let Some(view) = drag_weak.upgrade() {
                     view.update(cx, |view, cx| {
+                        if view.collection_sort_mode {
+                            return;
+                        }
                         let hovered = view
                             .nav_group_bounds
                             .iter()
@@ -1570,7 +1586,9 @@ impl LibraryView {
                 }
             })
             .on_drop(cx.listener(|this, drag: &CollectionDrag, _, cx| {
-                this.commit_nav_drag(drag.0.clone(), cx);
+                if !this.collection_sort_mode {
+                    this.commit_nav_drag(drag.0.clone(), cx);
+                }
             }));
 
         // Relative wrapper with a floating PositionButton (vnite §5.1).
