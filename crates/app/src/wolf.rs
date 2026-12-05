@@ -111,6 +111,10 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
     };
     let debug_log = game.debug_log;
     if let Some((host_dir, exe)) = resolve_game_launch_target(game) {
+        // The app usually runs inside a Wolf container, where the game path is
+        // a container mount (e.g. `/games/...`). Wolf's runner mounts must use
+        // the host path, so translate it the same way Wolf's introspect does.
+        let host_dir = host_mount_path(&host_dir).await.unwrap_or(host_dir);
         mounts.push(format!("{}:{container_dir}:rw", host_dir.display()));
         if let Some(exe) = exe {
             let exe = exe.to_string_lossy().replace('\\', "/");
@@ -404,6 +408,186 @@ fn sanitize(id: &str) -> String {
     out
 }
 
+/// One mount entry from `/proc/self/mountinfo`, decoded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct MountEntry {
+    mount_point: String,
+}
+
+/// Container ID detection mirrors Wolf's `introspect.cpp`: look for a
+/// 64+ hex segment followed eventually by `/host` (matches `/hostname`).
+fn current_container_id() -> Option<String> {
+    static PATTERN: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let pattern = PATTERN.get_or_init(|| {
+        regex::Regex::new(r"/([a-fA-F0-9]{64,})/.*/host").expect("valid container id regex")
+    });
+    let content = std::fs::read_to_string("/proc/self/mountinfo").ok()?;
+    content.lines().find_map(|line| {
+        pattern
+            .captures(line)
+            .and_then(|captures| captures.get(1))
+            .map(|id| id.as_str().to_string())
+    })
+}
+
+fn decode_mountinfo_path(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        let octal: String = chars.by_ref().take(3).collect();
+        if let Ok(byte) = u8::from_str_radix(&octal, 8) {
+            out.push(byte as char);
+        } else {
+            out.push('\\');
+            out.push_str(&octal);
+        }
+    }
+    out
+}
+
+fn parse_mountinfo(content: &str) -> Vec<MountEntry> {
+    content
+        .lines()
+        .filter_map(|line| {
+            let (pre, _) = line.split_once(" - ")?;
+            let fields: Vec<&str> = pre.split_whitespace().collect();
+            if fields.len() < 5 {
+                return None;
+            }
+            Some(MountEntry {
+                mount_point: decode_mountinfo_path(fields[4]),
+            })
+        })
+        .collect()
+}
+
+/// Longest mount point that contains `local_path`.
+fn mount_for_path<'a>(mounts: &'a [MountEntry], local_path: &Path) -> Option<&'a MountEntry> {
+    mounts
+        .iter()
+        .filter(|mount| local_path.starts_with(Path::new(&mount.mount_point)))
+        .max_by_key(|mount| mount.mount_point.len())
+}
+
+#[derive(Debug, Clone)]
+struct HostMount {
+    source: std::path::PathBuf,
+    destination: std::path::PathBuf,
+}
+
+/// Podman/Docker socket mounted into the app container. Wolf itself talks to
+/// the same API; the app only has the socket path, not the Docker CLI.
+fn docker_socket_path() -> Option<std::path::PathBuf> {
+    for var in ["DOCKER_HOST", "PODMAN_SOCKET"] {
+        if let Ok(value) = std::env::var(var) {
+            let path = value.strip_prefix("unix://").unwrap_or(&value);
+            if !path.is_empty() && Path::new(path).exists() {
+                return Some(std::path::PathBuf::from(path));
+            }
+        }
+    }
+    [
+        "/run/user/1000/podman/podman.sock",
+        "/run/podman/podman.sock",
+        "/var/run/docker.sock",
+        "/run/docker.sock",
+    ]
+    .into_iter()
+    .map(std::path::PathBuf::from)
+    .find(|path| path.exists())
+}
+
+fn parse_container_mounts(json: &serde_json::Value) -> Vec<HostMount> {
+    json.get("Mounts")
+        .and_then(|mounts| mounts.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|mount| {
+            Some(HostMount {
+                source: std::path::PathBuf::from(mount.get("Source")?.as_str()?),
+                destination: std::path::PathBuf::from(mount.get("Destination")?.as_str()?),
+            })
+        })
+        .collect()
+}
+
+/// Inspect the current container through the Docker/Podman API (equivalent to
+/// Wolf's `docker_api.get_by_id`), returning its host-visible mounts.
+async fn docker_container_mounts(container_id: &str) -> Option<Vec<HostMount>> {
+    let socket = docker_socket_path()?;
+    let http = reqwest::Client::builder()
+        .unix_socket(socket)
+        .build()
+        .ok()?;
+    let base = "http://localhost";
+    let mut versions = Vec::new();
+    if let Ok(response) = http.get(format!("{base}/version")).send().await
+        && let Ok(value) = response.json::<serde_json::Value>().await
+        && let Some(api) = value.get("ApiVersion").and_then(|v| v.as_str())
+    {
+        versions.push(format!("v{}", api.trim_start_matches('v')));
+    }
+    versions.push("v1.40".to_string());
+    versions.push(String::new());
+
+    for version in versions {
+        let url = if version.is_empty() {
+            format!("{base}/containers/{container_id}/json")
+        } else {
+            format!("{base}/{version}/containers/{container_id}/json")
+        };
+        let Ok(response) = http.get(url).send().await else {
+            continue;
+        };
+        if !response.status().is_success() {
+            continue;
+        }
+        let Ok(json) = response.json::<serde_json::Value>().await else {
+            continue;
+        };
+        return Some(parse_container_mounts(&json));
+    }
+    None
+}
+
+/// Host path for a path inside this container. Returns `None` when not
+/// running inside a container or when the Docker API is unavailable.
+async fn host_mount_path(local_path: &Path) -> Option<std::path::PathBuf> {
+    let container_id = current_container_id()?;
+    let mountinfo = std::fs::read_to_string("/proc/self/mountinfo").ok()?;
+    let mounts = parse_mountinfo(&mountinfo);
+    let mount = mount_for_path(&mounts, local_path)?;
+    let Some(host_mounts) = docker_container_mounts(&container_id).await else {
+        log::warn!(
+            "docker/podman API unavailable, cannot translate {} to a host path",
+            local_path.display()
+        );
+        return None;
+    };
+    let mount_point = Path::new(&mount.mount_point);
+    let remainder = local_path.strip_prefix(mount_point).ok()?;
+    for host_mount in host_mounts {
+        if host_mount.destination != mount_point {
+            continue;
+        }
+        log::info!(
+            "detected mounted {} in the host as {}",
+            local_path.display(),
+            host_mount.source.display()
+        );
+        return Some(host_mount.source.join(remainder));
+    }
+    log::warn!(
+        "unable to translate {} to a host path, using it as-is",
+        local_path.display()
+    );
+    None
+}
+
 /// Resolve what to mount and which executable to launch for a game.
 ///
 /// Returns `(host_dir, exe_relative)` where `host_dir` is mounted at
@@ -456,6 +640,30 @@ mod tests {
         let b = sanitize("local:/games/映画");
         assert_ne!(a, b);
         assert_eq!(a, sanitize("local:/games/遊戲"));
+    }
+
+    #[test]
+    fn decodes_and_selects_the_longest_mount() {
+        let content = "1 0 8:1 /home/user/Game\040Dir /games rw - ext4 /dev/sda1 rw\n\
+2 0 0:1 / / rw - overlay overlay rw\n";
+        let mounts = parse_mountinfo(content);
+        assert_eq!(mounts[0].mount_point, "/games");
+        let selected = mount_for_path(&mounts, Path::new("/games/RJ001/file.exe")).unwrap();
+        assert_eq!(selected.mount_point, "/games");
+    }
+
+    #[test]
+    fn parses_podman_container_mounts() {
+        let json = serde_json::json!({
+            "Mounts": [
+                {"Source": "/home/user/Games", "Destination": "/games"},
+                {"Source": "/tmp", "Destination": "/run/tmp"}
+            ]
+        });
+        let mounts = parse_container_mounts(&json);
+        assert_eq!(mounts.len(), 2);
+        assert_eq!(mounts[0].source, Path::new("/home/user/Games"));
+        assert_eq!(mounts[0].destination, Path::new("/games"));
     }
 
     #[test]
