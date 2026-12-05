@@ -49,7 +49,7 @@ library.home: "遊戲庫首頁"
 library.search: "搜尋遊戲…"
 library.no_games: "還沒有遊戲"
 library.no_games_desc: "從 + 選單新增遊戲來建立你的遊戲庫。"
-library.uncategorized: "未分類"
+library.all_games: "所有遊戲"
 library.scroll_to_selected: "捲動至選取的遊戲"
 library.choose_folder: "選擇遊戲庫資料夾"
 

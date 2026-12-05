@@ -49,7 +49,7 @@ library.home: "ライブラリホーム"
 library.search: "ゲームを検索…"
 library.no_games: "ゲームがありません"
 library.no_games_desc: "+ メニューからゲームを追加してライブラリを作成しましょう。"
-library.uncategorized: "未分類"
+library.all_games: "すべてのゲーム"
 library.scroll_to_selected: "選択中のゲームまでスクロール"
 library.choose_folder: "ゲームライブラリのフォルダーを選択"
 

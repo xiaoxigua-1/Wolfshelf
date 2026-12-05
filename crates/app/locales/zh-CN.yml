@@ -49,7 +49,7 @@ library.home: "游戏库首页"
 library.search: "搜索游戏…"
 library.no_games: "还没有游戏"
 library.no_games_desc: "从 + 菜单添加游戏来建立你的游戏库。"
-library.uncategorized: "未分类"
+library.all_games: "所有游戏"
 library.scroll_to_selected: "滚动到所选游戏"
 library.choose_folder: "选择游戏库文件夹"
 

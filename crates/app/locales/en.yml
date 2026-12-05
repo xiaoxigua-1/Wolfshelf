@@ -49,7 +49,7 @@ library.home: "Library home"
 library.search: "Search games…"
 library.no_games: "No games yet"
 library.no_games_desc: "Add games from the + menu to build your library."
-library.uncategorized: "Uncategorized"
+library.all_games: "All games"
 library.scroll_to_selected: "Scroll to selected game"
 library.choose_folder: "Select game library folder"
 

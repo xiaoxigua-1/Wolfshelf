@@ -378,7 +378,7 @@ impl LibraryView {
         let collapsed = self.wall_collapsed.contains(key);
         let collection_id = key
             .strip_prefix("col:")
-            .filter(|id| *id != "__other__")
+            .filter(|id| *id != "__all__")
             .map(str::to_string);
 
         let key_for_toggle = key.to_string();
@@ -820,27 +820,17 @@ impl LibraryView {
             }
             groups.push((format!("col:{}", col.id), col.name.clone(), members));
         }
-        let mut other: Vec<Game> = games
-            .iter()
-            .filter(|g| {
-                store
-                    .membership
-                    .get(&g.id)
-                    .map(|set| set.is_empty())
-                    .unwrap_or(true)
-            })
-            .cloned()
-            .collect();
+        let mut all: Vec<Game> = games.to_vec();
         if wall {
-            SortBy::Name.apply(&mut other);
+            SortBy::Name.apply(&mut all);
         } else {
-            self.sort.apply(&mut other);
+            self.sort.apply(&mut all);
         }
-        if !other.is_empty() {
+        if !all.is_empty() {
             groups.push((
-                "col:__other__".to_string(),
-                t!("library.uncategorized").to_string(),
-                other,
+                "col:__all__".to_string(),
+                t!("library.all_games").to_string(),
+                all,
             ));
         }
         groups
@@ -854,7 +844,7 @@ impl LibraryView {
         for (key, label, members) in groups {
             let collapsed = self.collapsed.contains(&key);
             let collection_id = key.strip_prefix("col:").and_then(|rest| {
-                if rest == "__other__" {
+                if rest == "__all__" {
                     None
                 } else {
                     Some(rest.to_string())
