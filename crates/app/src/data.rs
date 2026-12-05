@@ -72,7 +72,7 @@ pub struct Game {
     pub banner_path: String,
     /// Enable Proton debug logging (PROTON_LOG / PROTON_LOG_DIR) for this game.
     pub debug_log: bool,
-    /// umu-launcher PROTONPATH value (version name or path); empty = GE-Proton.
+    /// umu-launcher PROTONPATH value (version name or path); empty = UMU-Proton.
     pub proton_version: String,
 }
 

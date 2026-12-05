@@ -95,22 +95,22 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
     let container_dir = format!("/games/{}", sanitize(&game.id));
     let mut mounts = Vec::new();
     let mut env = Vec::new();
+    let proton = game.proton_version.trim();
+    let proton_path = if proton.is_empty() {
+        "UMU-Proton"
+    } else {
+        proton
+    };
+    let debug_log = game.debug_log;
     if let Some((host_dir, exe)) = resolve_game_launch_target(game) {
         mounts.push(format!("{}:{container_dir}:rw", host_dir.display()));
         if let Some(exe) = exe {
             let exe = exe.to_string_lossy().replace('\\', "/");
-            env.push(format!("TARGET_EXE={container_dir}/{exe}"));
+            let target_exe = format!("TARGET_EXE={container_dir}/{exe}");
+            env.push(target_exe);
             env.push("RUN_GAMESCOPE=1".to_string());
-            let proton = game.proton_version.trim();
-            env.push(format!(
-                "PROTONPATH={}",
-                if proton.is_empty() {
-                    "GE-Proton"
-                } else {
-                    proton
-                }
-            ));
-            if game.debug_log {
+            env.push(format!("PROTONPATH={proton_path}"));
+            if debug_log {
                 env.push("PROTON_LOG=1".to_string());
                 env.push("PROTON_LOG_DIR=/home/retro/logs".to_string());
             }
@@ -330,27 +330,27 @@ pub async fn stop_game(settings: &Settings, game: &Game) -> Result<(), WolfError
 fn resolve_socket(settings: &Settings) -> Option<PathBuf> {
     let configured = settings.wolf_socket.trim();
     if !configured.is_empty() {
-        let path = PathBuf::from(configured);
-        return Some(if path.is_dir() {
-            path.join("wolf.sock")
-        } else {
-            path
-        });
+        return Some(socket_path(configured));
     }
     if let Ok(raw) = std::env::var("WOLF_SOCKET_PATH") {
         let raw = raw.trim();
         if !raw.is_empty() {
-            let path = PathBuf::from(raw);
-            return Some(if path.is_dir() {
-                path.join("wolf.sock")
-            } else {
-                path
-            });
+            return Some(socket_path(raw));
         }
     }
     let dir = std::env::var("XDG_RUNTIME_DIR").ok()?;
     let path = PathBuf::from(dir).join("wolf").join("wolf.sock");
     path.exists().then_some(path)
+}
+
+/// Accept either the socket file or the directory containing `wolf.sock`.
+fn socket_path(raw: &str) -> PathBuf {
+    let path = PathBuf::from(raw);
+    if path.is_dir() {
+        path.join("wolf.sock")
+    } else {
+        path
+    }
 }
 
 fn api_base(settings: &Settings) -> String {
