@@ -711,7 +711,9 @@ impl LibraryView {
             // are skipped here (they still show in the sidebar as drop targets).
             let groups = self.collection_groups(&games, cx, true);
             let (poster_width, gap) = Self::wall_metrics(window);
-            let available = (window.viewport_size().width.as_f32() - 40.0).max(poster_width);
+            let available =
+                (window.viewport_size().width.as_f32() - 56.0 - self.wall_nav_width - 40.0)
+                    .max(poster_width);
             let columns = (((available + gap) / (poster_width + gap)).floor() as usize).max(1);
             let mut content = v_flex().gap_6();
             for (key, label, members) in groups {
