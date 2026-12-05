@@ -270,21 +270,15 @@ impl GameLibrary {
         cx.refresh_windows();
     }
 
-    /// Apply a complete collection order (used when finishing the sort mode).
-    pub fn apply_collection_order(cx: &mut gpui_kit::App, ids: &[String]) {
+    /// Apply wall sort positions (collection ids with their new `sort` value).
+    pub fn apply_wall_order(cx: &mut gpui_kit::App, positions: &[(String, i64)]) {
         let store = cx.global_mut::<Self>();
-        let mut remaining = std::mem::take(&mut store.collections);
-        let mut ordered = Vec::with_capacity(remaining.len());
-        for id in ids {
-            if let Some(pos) = remaining.iter().position(|c| &c.id == id) {
-                ordered.push(remaining.remove(pos));
+        for (id, position) in positions {
+            if let Some(collection) = store.collections.iter_mut().find(|c| &c.id == id) {
+                collection.sort = *position;
             }
         }
-        ordered.append(&mut remaining);
-        for (ix, collection) in ordered.iter_mut().enumerate() {
-            collection.sort = ix as i64;
-        }
-        store.collections = ordered;
+        store.collections.sort_by_key(|c| c.sort);
         cx.refresh_windows();
     }
 

@@ -518,7 +518,10 @@ impl LibraryView {
             });
 
         let header = header.child(sort_menu);
-        let header = if let Some(cid) = collection_id {
+        let drag_target = collection_id
+            .clone()
+            .or_else(|| all_games.then(|| "__all__".to_string()));
+        let header = if let Some(target) = drag_target {
             // Remaining space doubles as the drag affordance: hovering the zone
             // reveals a hamburger, and the whole header is draggable.
             let drag_group = SharedString::from(format!("wall-drag-{key}"));
@@ -563,9 +566,9 @@ impl LibraryView {
                 );
 
             let drag_title = label;
-            let drag_row = cid.clone();
-            let cid_drag = cid.clone();
-            let cid_drop = cid;
+            let drag_row = target.clone();
+            let cid_drag = target.clone();
+            let cid_drop = target;
             let mode_weak = cx.entity().downgrade();
             let drag_hint =
                 drag_hint
@@ -608,6 +611,13 @@ impl LibraryView {
             self.collection_sort_order
                 .iter()
                 .filter_map(|id| {
+                    if id == "__all__" {
+                        return Some((
+                            id.clone(),
+                            t!("library.all_games").to_string(),
+                            store.games.len(),
+                        ));
+                    }
                     let col = store.collections.iter().find(|c| &c.id == id)?;
                     let count = store
                         .membership
@@ -840,6 +850,23 @@ impl LibraryView {
             .child(v_flex().p_5().child(content))
     }
 
+    fn collection_members(
+        store: &data::GameLibrary,
+        games: &[Game],
+        collection_id: &str,
+    ) -> Vec<Game> {
+        games
+            .iter()
+            .filter(|g| {
+                store
+                    .membership
+                    .get(&g.id)
+                    .is_some_and(|set| set.contains(collection_id))
+            })
+            .cloned()
+            .collect()
+    }
+
     /// Group games into user collections (accordion groups), with a trailing
     /// "Uncategorized" bucket for games that belong to no collection.
     pub(super) fn collection_groups(
@@ -850,40 +877,52 @@ impl LibraryView {
     ) -> Vec<(String, String, Vec<Game>)> {
         let store = cx.global::<data::GameLibrary>();
         let mut groups: Vec<(String, String, Vec<Game>)> = Vec::new();
-        let mut ordered: Vec<&data::Collection> = store.collections.iter().collect();
-        if !wall {
-            ordered.sort_by_key(|c| (c.nav_sort, c.name.clone()));
-        }
-        for col in ordered {
-            let mut members: Vec<Game> = games
-                .iter()
-                .filter(|g| {
-                    store
-                        .membership
-                        .get(&g.id)
-                        .is_some_and(|set| set.contains(&col.id))
-                })
-                .cloned()
-                .collect();
-            if wall {
-                SortBy::from_id(&col.sort_by).apply(&mut members);
-            } else {
-                self.sort.apply(&mut members);
-            }
-            groups.push((format!("col:{}", col.id), col.name.clone(), members));
-        }
-        let mut all: Vec<Game> = games.to_vec();
         if wall {
-            self.all_games_sort.apply(&mut all);
+            let mut entries: Vec<(i64, usize, Option<&data::Collection>)> = store
+                .collections
+                .iter()
+                .enumerate()
+                .map(|(ix, col)| (col.sort, ix, Some(col)))
+                .collect();
+            entries.push((self.wall_all_position, usize::MAX, None));
+            entries.sort_by_key(|(position, order, _)| (*position, *order));
+            for (_, _, entry) in entries {
+                match entry {
+                    Some(col) => {
+                        let mut members = Self::collection_members(&store, games, &col.id);
+                        SortBy::from_id(&col.sort_by).apply(&mut members);
+                        groups.push((format!("col:{}", col.id), col.name.clone(), members));
+                    }
+                    None => {
+                        let mut all = games.to_vec();
+                        self.all_games_sort.apply(&mut all);
+                        if !all.is_empty() {
+                            groups.push((
+                                "col:__all__".to_string(),
+                                t!("library.all_games").to_string(),
+                                all,
+                            ));
+                        }
+                    }
+                }
+            }
         } else {
+            let mut ordered: Vec<&data::Collection> = store.collections.iter().collect();
+            ordered.sort_by_key(|c| (c.nav_sort, c.name.clone()));
+            for col in ordered {
+                let mut members = Self::collection_members(&store, games, &col.id);
+                self.sort.apply(&mut members);
+                groups.push((format!("col:{}", col.id), col.name.clone(), members));
+            }
+            let mut all = games.to_vec();
             self.sort.apply(&mut all);
-        }
-        if !all.is_empty() {
-            groups.push((
-                "col:__all__".to_string(),
-                t!("library.all_games").to_string(),
-                all,
-            ));
+            if !all.is_empty() {
+                groups.push((
+                    "col:__all__".to_string(),
+                    t!("library.all_games").to_string(),
+                    all,
+                ));
+            }
         }
         groups
     }

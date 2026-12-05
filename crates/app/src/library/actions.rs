@@ -754,12 +754,18 @@ impl LibraryView {
 
     /// Enter the dedicated collection reorder mode.
     pub(super) fn start_collection_sort_mode(&mut self, cx: &mut Context<Self>) {
-        self.collection_sort_order = cx
-            .global::<data::GameLibrary>()
-            .collections
-            .iter()
-            .map(|c| c.id.clone())
-            .collect();
+        let mut entries: Vec<(i64, usize, String)> = {
+            let store = cx.global::<data::GameLibrary>();
+            store
+                .collections
+                .iter()
+                .enumerate()
+                .map(|(ix, col)| (col.sort, ix, col.id.clone()))
+                .collect()
+        };
+        entries.push((self.wall_all_position, usize::MAX, "__all__".to_string()));
+        entries.sort_by_key(|(position, order, _)| (*position, *order));
+        self.collection_sort_order = entries.into_iter().map(|(_, _, id)| id).collect();
         self.collection_sort_dragging = None;
         self.collection_sort_hover = None;
         self.collection_sort_mode = true;
@@ -845,11 +851,26 @@ impl LibraryView {
 
     /// Persist the working collection order and leave sort mode.
     pub(super) fn finish_collection_sort_mode(&mut self, cx: &mut Context<Self>) {
-        let ids = self.collection_sort_order.clone();
-        data::GameLibrary::apply_collection_order(cx, &ids);
+        let order = self.collection_sort_order.clone();
+        let mut positions: Vec<(String, i64)> = Vec::new();
+        let mut all_position = self.wall_all_position;
+        for (ix, id) in order.iter().enumerate() {
+            if id == "__all__" {
+                all_position = ix as i64;
+            } else {
+                positions.push((id.clone(), ix as i64));
+            }
+        }
+        self.wall_all_position = all_position;
+        let mut settings = crate::settings::Settings::load();
+        settings.wall_all_position = all_position;
+        settings.save();
+        data::GameLibrary::apply_wall_order(cx, &positions);
         let pool = cx.global::<crate::db::Database>().0.clone();
         cx.background_spawn(async move {
-            let _ = crate::runtime::block_on(crate::db::reorder_collections(&pool, &ids));
+            let _ = crate::runtime::block_on(crate::db::reorder_collection_positions(
+                &pool, &positions,
+            ));
         })
         .detach();
         self.collection_sort_mode = false;

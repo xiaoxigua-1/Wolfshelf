@@ -227,6 +227,8 @@ pub struct LibraryView {
     wall_collapsed: HashSet<String>,
     /// Sort mode for the wall's All games section.
     all_games_sort: SortBy,
+    /// Position of the All games section among the wall's collections.
+    wall_all_position: i64,
     /// Whether each wall group wraps onto more than one poster row.
     wall_multiline: HashMap<String, bool>,
     /// Collection and half currently hovered while dragging in the nav.
@@ -316,6 +318,7 @@ impl LibraryView {
             collapsed: HashSet::new(),
             wall_collapsed: HashSet::new(),
             all_games_sort: SortBy::from_id(&crate::settings::Settings::load().wall_all_sort),
+            wall_all_position: crate::settings::Settings::load().wall_all_position,
             wall_multiline: HashMap::new(),
             nav_drag_hover: None,
             nav_group_bounds: HashMap::new(),

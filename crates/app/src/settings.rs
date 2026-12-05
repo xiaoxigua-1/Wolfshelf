@@ -30,6 +30,8 @@ pub struct Settings {
     pub wolf_image: String,
     /// Sort mode for the game wall's synthetic All games section.
     pub wall_all_sort: String,
+    /// Position of the All games section among the wall's collections.
+    pub wall_all_position: i64,
 }
 
 impl Default for Settings {
@@ -47,6 +49,7 @@ impl Default for Settings {
             wolf_socket: String::new(),
             wolf_image: String::new(),
             wall_all_sort: "name".to_string(),
+            wall_all_position: 1_000_000,
         }
     }
 }

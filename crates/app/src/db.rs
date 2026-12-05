@@ -357,6 +357,21 @@ pub async fn reorder_collections(pool: &SqlitePool, ids: &[String]) -> Result<()
     Ok(())
 }
 
+/// Persist explicit wall sort positions (gaps allowed for the All games slot).
+pub async fn reorder_collection_positions(
+    pool: &SqlitePool,
+    positions: &[(String, i64)],
+) -> Result<(), sqlx::Error> {
+    for (id, position) in positions {
+        sqlx::query("UPDATE collections SET sort = ?2 WHERE id = ?1")
+            .bind(id)
+            .bind(position)
+            .execute(pool)
+            .await?;
+    }
+    Ok(())
+}
+
 /// Persist the nav-only collection order.
 pub async fn reorder_nav_collections(pool: &SqlitePool, ids: &[String]) -> Result<(), sqlx::Error> {
     for (ix, id) in ids.iter().enumerate() {
