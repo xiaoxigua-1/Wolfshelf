@@ -219,6 +219,8 @@ pub struct LibraryView {
     record_min_input: Entity<InputState>,
     /// Guard against overlapping Wolf reconciliation requests.
     syncing: bool,
+    /// A Wolf event arrived while a reconciliation was in flight.
+    sync_pending: bool,
     /// Collapsed group keys in the nav list.
     collapsed: HashSet<String>,
     /// Collapsed group keys on the game wall (independent of the nav).
@@ -308,6 +310,7 @@ impl LibraryView {
             record_end_picker,
             record_min_input,
             syncing: false,
+            sync_pending: false,
             collapsed: HashSet::new(),
             wall_collapsed: HashSet::new(),
             wall_multiline: HashMap::new(),
@@ -325,12 +328,17 @@ impl LibraryView {
             _subscriptions: subscriptions,
         };
         // Status is an auto-derived view of Wolf's actual lobby/container state:
-        // sync once now and then poll, so games stopped outside the app (crash,
-        // Wolf UI, …) also clear their status.
+        // sync once, then reconcile whenever Wolf publishes a lobby/container
+        // event (the SSE watcher also syncs after every reconnect).
         view.sync_wolf_status(cx);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+        crate::wolf::spawn_event_watcher(tx);
         cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(Duration::from_secs(3)).await;
+            while rx.recv().await.is_some() {
+                // Give Wolf's state room to settle before the full reconcile.
+                cx.background_executor()
+                    .timer(Duration::from_millis(600))
+                    .await;
                 if this
                     .update(cx, |view, cx| view.sync_wolf_status(cx))
                     .is_err()

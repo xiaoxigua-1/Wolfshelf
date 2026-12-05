@@ -13,6 +13,8 @@ use wolf_api::{
     StopLobbyEvent, VideoSettings,
 };
 
+use tokio::sync::mpsc::UnboundedSender;
+
 use crate::data::Game;
 use crate::settings::Settings;
 
@@ -224,6 +226,47 @@ pub async fn reconnect_game(settings: &Settings, game: &Game) -> Result<(), Wolf
     Ok(())
 }
 
+/// Subscribe to Wolf's `/events` SSE stream and notify `tx` whenever lobby or
+/// container state changes. Reconnects automatically and triggers a full sync
+/// after every (re)connection so missed events cannot leave stale status.
+pub fn spawn_event_watcher(tx: UnboundedSender<()>) {
+    crate::runtime::spawn(async move {
+        loop {
+            let settings = Settings::load();
+            let _ = watch_events(&settings, &tx).await;
+            let _ = tx.send(());
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        }
+    });
+}
+
+async fn watch_events(settings: &Settings, tx: &UnboundedSender<()>) -> Result<(), WolfError> {
+    let client = build_client(settings)?;
+    let mut response = client.events().await?;
+    let _ = tx.send(());
+    let mut buffer = String::new();
+    while let Some(chunk) = response.chunk().await.map_err(wolf_api::Error::from)? {
+        buffer.push_str(&String::from_utf8_lossy(&chunk).replace("\r\n", "\n"));
+        while let Some(pos) = buffer.find("\n\n") {
+            let block: String = buffer.drain(..pos + 2).collect();
+            let event = block
+                .lines()
+                .find_map(|line| line.strip_prefix("event:").map(str::trim));
+            if event.is_some_and(is_lifecycle_event) {
+                let _ = tx.send(());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn is_lifecycle_event(event: &str) -> bool {
+    matches!(
+        event.rsplit("::").next().unwrap_or(event),
+        "CreateLobbyEvent" | "StopLobbyEvent" | "DockerContainerCreated" | "DockerContainerStopped"
+    )
+}
+
 /// Build a Wolf client from the configured transport.
 fn build_client(settings: &Settings) -> Result<Client, WolfError> {
     let mut builder = ClientBuilder::new(api_base(settings));
@@ -403,5 +446,14 @@ mod tests {
         let b = sanitize("local:/games/映画");
         assert_ne!(a, b);
         assert_eq!(a, sanitize("local:/games/遊戲"));
+    }
+
+    #[test]
+    fn recognizes_namespaced_lifecycle_events() {
+        assert!(is_lifecycle_event("wolf::core::events::CreateLobbyEvent"));
+        assert!(is_lifecycle_event(
+            "wolf::core::events::DockerContainerStopped"
+        ));
+        assert!(!is_lifecycle_event("wolf::core::events::IDRRequestEvent"));
     }
 }

@@ -129,6 +129,7 @@ impl LibraryView {
     /// stopped. Also derives `Playing` status from Wolf's actual state.
     pub(super) fn sync_wolf_status(&mut self, cx: &mut Context<Self>) {
         if self.syncing {
+            self.sync_pending = true;
             return;
         }
         let ids: Vec<String> = cx
@@ -151,6 +152,10 @@ impl LibraryView {
                 view.syncing = false;
                 if let Some(reconcile) = reconcile {
                     view.apply_reconcile(reconcile, cx);
+                }
+                if view.sync_pending {
+                    view.sync_pending = false;
+                    view.sync_wolf_status(cx);
                 }
             });
         })
