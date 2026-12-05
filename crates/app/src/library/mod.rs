@@ -498,7 +498,7 @@ impl Render for LibraryView {
             .child(
                 resizable_panel()
                     .size(px(270.0))
-                    .size_range(px(0.0)..px(400.0))
+                    .size_range(px(180.0)..px(400.0))
                     .child(self.render_list(cx)),
             )
             .child(resizable_panel().child(right))
