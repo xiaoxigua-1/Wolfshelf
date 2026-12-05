@@ -377,7 +377,7 @@ impl LibraryView {
         self.list_layout(cx)
             .into_iter()
             .filter_map(|entry| match entry {
-                ListEntry::Row(game, _) => Some(game.id),
+                ListEntry::Row(game) => Some(game.id),
                 ListEntry::Header { .. } => None,
             })
             .collect()
@@ -617,9 +617,10 @@ impl LibraryView {
         &mut self,
         dragged: String,
         target: String,
+        after: bool,
         cx: &mut Context<Self>,
     ) {
-        if dragged == target || self.nav_drag_hover.as_deref() == Some(target.as_str()) {
+        if dragged == target || self.nav_drag_hover.as_ref() == Some(&(target.clone(), after)) {
             return;
         }
         let mut ids: Vec<String> = {
@@ -634,8 +635,6 @@ impl LibraryView {
         let Some(to) = ids.iter().position(|id| id == &target) else {
             return;
         };
-        // Moving down lands after the target; moving up lands before it.
-        let after = from < to;
         ids.remove(from);
         let Some(to) = ids.iter().position(|id| id == &target) else {
             return;
@@ -643,7 +642,7 @@ impl LibraryView {
         let insert_at = (to + usize::from(after)).min(ids.len());
         ids.insert(insert_at, dragged);
         data::GameLibrary::apply_nav_collection_order(cx, &ids);
-        self.nav_drag_hover = Some(target);
+        self.nav_drag_hover = Some((target, after));
         let pool = cx.global::<crate::db::Database>().0.clone();
         cx.background_spawn(async move {
             let _ = crate::runtime::block_on(crate::db::reorder_nav_collections(&pool, &ids));

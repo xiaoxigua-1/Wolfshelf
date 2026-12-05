@@ -863,19 +863,25 @@ impl LibraryView {
             });
             if !collapsed {
                 for g in members {
-                    entries.push(ListEntry::Row(g, collection_id.clone()));
+                    entries.push(ListEntry::Row(g));
                 }
             }
         }
         entries
     }
 
-    /// Child index of the selected game's row, for the PositionButton.
+    /// Child index of the selected game's group, for the PositionButton.
     pub(super) fn selected_row_index(&self, cx: &App) -> Option<usize> {
         let sel = self.selected.as_deref()?;
-        self.list_layout(cx)
-            .iter()
-            .position(|e| matches!(e, ListEntry::Row(g, _) if g.id == sel))
+        let mut group = 0;
+        for entry in self.list_layout(cx) {
+            match entry {
+                ListEntry::Header { .. } => group += 1,
+                ListEntry::Row(game) if game.id == sel => return Some(group),
+                ListEntry::Row(_) => {}
+            }
+        }
+        None
     }
 
     /// Build the shared per-game context menu used by the list row, the poster
@@ -1116,6 +1122,43 @@ impl LibraryView {
             )
     }
 
+    /// Wrap one nav collection (header + visible rows) so the whole group is a
+    /// reorder target; the cursor's half of the group decides before/after.
+    fn nav_group(
+        &self,
+        key: String,
+        collection_id: Option<String>,
+        children: Vec<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let mut group = v_flex()
+            .id(SharedString::from(format!("nav-group-{key}")))
+            .w_full()
+            .children(children);
+        if let Some(cid) = collection_id {
+            let weak = cx.entity().downgrade();
+            let target = cid.clone();
+            group = group
+                .on_drag_move(move |event: &DragMoveEvent<CollectionDrag>, _, cx| {
+                    let dragged = event.drag(cx).0.clone();
+                    let mid = (event.bounds.top().as_f32() + event.bounds.bottom().as_f32()) / 2.0;
+                    let after = event.event.position.y.as_f32() > mid;
+                    if let Some(view) = weak.upgrade() {
+                        view.update(cx, |view, cx| {
+                            view.reorder_nav_collection(dragged.clone(), target.clone(), after, cx)
+                        });
+                    }
+                })
+                .drag_over::<CollectionDrag>(move |style, _, _, _| {
+                    style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
+                })
+                .on_drop(
+                    cx.listener(|this, _: &CollectionDrag, _, cx| this.clear_nav_drag_hover(cx)),
+                );
+        }
+        group
+    }
+
     pub(super) fn render_list(&self, cx: &mut Context<Self>) -> Div {
         let entries = self.list_layout(cx);
         // Collections + per-game membership, for the shared context menu.
@@ -1197,6 +1240,9 @@ impl LibraryView {
             );
         }
 
+        let mut group_children: Vec<AnyElement> = Vec::new();
+        let mut group_cid: Option<String> = None;
+        let mut group_key = String::new();
         for entry in entries {
             match entry {
                 ListEntry::Header {
@@ -1206,6 +1252,14 @@ impl LibraryView {
                     collapsed,
                     collection_id,
                 } => {
+                    if !group_children.is_empty() {
+                        let children = std::mem::take(&mut group_children);
+                        let cid = group_cid.take();
+                        let group = std::mem::take(&mut group_key);
+                        list = list.child(self.nav_group(group, cid, children, cx));
+                    }
+                    group_key = key.clone();
+                    group_cid = collection_id.clone();
                     let chevron = if collapsed {
                         IconName::ChevronRight
                     } else {
@@ -1247,36 +1301,15 @@ impl LibraryView {
                         // Drag the header to reorder collections in the nav only.
                         let drag_title = label.clone();
                         let drag_weak = cx.entity().downgrade();
-                        let rows_weak = cx.entity().downgrade();
-                        let cid_target = cid.clone();
                         let cid_drag = cid.clone();
-                        header = header
-                            .on_drag(CollectionDrag(cid_drag), move |_, _, _, cx| {
-                                if let Some(view) = drag_weak.upgrade() {
-                                    view.update(cx, |view, cx| view.clear_nav_drag_hover(cx));
-                                }
-                                cx.new(|_| GameDragPreview {
-                                    title: drag_title.clone(),
-                                })
+                        header = header.on_drag(CollectionDrag(cid_drag), move |_, _, _, cx| {
+                            if let Some(view) = drag_weak.upgrade() {
+                                view.update(cx, |view, cx| view.clear_nav_drag_hover(cx));
+                            }
+                            cx.new(|_| GameDragPreview {
+                                title: drag_title.clone(),
                             })
-                            .on_drag_move(move |event: &DragMoveEvent<CollectionDrag>, _, cx| {
-                                let dragged = event.drag(cx).0.clone();
-                                if let Some(view) = rows_weak.upgrade() {
-                                    view.update(cx, |view, cx| {
-                                        view.reorder_nav_collection(
-                                            dragged.clone(),
-                                            cid_target.clone(),
-                                            cx,
-                                        )
-                                    });
-                                }
-                            })
-                            .drag_over::<CollectionDrag>(move |style, _, _, _| {
-                                style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
-                            })
-                            .on_drop(cx.listener(|this, _: &CollectionDrag, _, cx| {
-                                this.clear_nav_drag_hover(cx);
-                            }));
+                        });
 
                         let this_weak = cx.entity().downgrade();
                         let cid_menu = cid.clone();
@@ -1331,12 +1364,12 @@ impl LibraryView {
                                 )
                             })
                             .into_any_element();
-                        list = list.child(el);
+                        group_children.push(el);
                     } else {
-                        list = list.child(header);
+                        group_children.push(header.into_any_element());
                     }
                 }
-                ListEntry::Row(game, collection_id) => {
+                ListEntry::Row(game) => {
                     let id = game.id.clone();
                     let selected = self.selected.as_deref() == Some(id.as_str());
                     let selecting = self.selecting;
@@ -1426,29 +1459,6 @@ impl LibraryView {
                         .on_click(cx.listener(move |this, event, window, cx| {
                             this.handle_game_click(&id, event, window, cx)
                         }));
-                    if let Some(cid) = collection_id.clone() {
-                        let target_weak = cx.entity().downgrade();
-                        let cid_target = cid;
-                        row = row
-                            .on_drag_move(move |event: &DragMoveEvent<CollectionDrag>, _, cx| {
-                                let dragged = event.drag(cx).0.clone();
-                                if let Some(view) = target_weak.upgrade() {
-                                    view.update(cx, |view, cx| {
-                                        view.reorder_nav_collection(
-                                            dragged.clone(),
-                                            cid_target.clone(),
-                                            cx,
-                                        )
-                                    });
-                                }
-                            })
-                            .drag_over::<CollectionDrag>(move |style, _, _, _| {
-                                style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
-                            })
-                            .on_drop(cx.listener(|this, _: &CollectionDrag, _, cx| {
-                                this.clear_nav_drag_hover(cx);
-                            }));
-                    }
                     if selected {
                         row = row.font_semibold();
                     }
@@ -1456,20 +1466,29 @@ impl LibraryView {
                     let menu_game = game.clone();
                     let menu_collections = collections.clone();
                     let menu_membership = membership.clone();
-                    list = list.child(row.context_menu(move |menu, window, cx| {
-                        Self::game_menu(
-                            menu,
-                            window,
-                            cx,
-                            &menu_game,
-                            running,
-                            &menu_collections,
-                            &menu_membership,
-                            &this_weak,
-                        )
-                    }));
+                    group_children.push(
+                        row.context_menu(move |menu, window, cx| {
+                            Self::game_menu(
+                                menu,
+                                window,
+                                cx,
+                                &menu_game,
+                                running,
+                                &menu_collections,
+                                &menu_membership,
+                                &this_weak,
+                            )
+                        })
+                        .into_any_element(),
+                    );
                 }
             }
+        }
+        if !group_children.is_empty() {
+            let children = std::mem::take(&mut group_children);
+            let cid = group_cid.take();
+            let group = std::mem::take(&mut group_key);
+            list = list.child(self.nav_group(group, cid, children, cx));
         }
 
         // Relative wrapper with a floating PositionButton (vnite §5.1).

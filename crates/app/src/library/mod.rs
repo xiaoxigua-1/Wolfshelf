@@ -176,7 +176,7 @@ enum ListEntry {
         /// rename/delete context menu + drop target); `None` otherwise.
         collection_id: Option<String>,
     },
-    Row(Game, Option<String>),
+    Row(Game),
 }
 
 /// An in-progress play session tracked while a game is running.
@@ -225,8 +225,8 @@ pub struct LibraryView {
     wall_collapsed: HashSet<String>,
     /// Whether each wall group wraps onto more than one poster row.
     wall_multiline: HashMap<String, bool>,
-    /// Collection currently hovered while dragging in the nav (loop guard).
-    nav_drag_hover: Option<String>,
+    /// Collection and half currently hovered while dragging in the nav.
+    nav_drag_hover: Option<(String, bool)>,
     /// Full-screen collection reorder mode and its working order.
     pub collection_sort_mode: bool,
     collection_sort_order: Vec<String>,
