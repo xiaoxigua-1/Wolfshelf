@@ -750,6 +750,9 @@ impl LibraryView {
         } else {
             self.reorder_collection(dragged, target, cx);
         }
+        self.collection_sort_dragging = None;
+        self.collection_sort_hover = None;
+        cx.notify();
     }
 
     /// Enter the dedicated collection reorder mode.

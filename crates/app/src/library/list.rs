@@ -758,6 +758,10 @@ impl LibraryView {
                             }
                         },
                     ))
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(|this, _: &MouseUpEvent, _, cx| this.end_collection_drag(cx)),
+                    )
                     .child(rows),
             )
             .into_any_element()
