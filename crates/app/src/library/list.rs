@@ -1533,11 +1533,12 @@ impl LibraryView {
                             .map(|(cid, (top, bottom))| (cid.clone(), *top, *bottom));
                         match hovered {
                             Some((cid, top, bottom)) => {
-                                if cid == dragged {
-                                    view.clear_nav_drag_hover(cx);
-                                } else {
-                                    view.set_nav_drag_hover(cid, y > (top + bottom) / 2.0, cx);
-                                }
+                                view.set_nav_drag_hover(
+                                    dragged.clone(),
+                                    cid,
+                                    y > (top + bottom) / 2.0,
+                                    cx,
+                                );
                             }
                             None => view.clear_nav_drag_hover(cx),
                         }

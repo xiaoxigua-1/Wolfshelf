@@ -641,13 +641,28 @@ impl LibraryView {
         cx.notify();
     }
 
-    /// Show where a dragged nav collection would land without reordering yet.
+    /// Show where a dragged nav collection would land, but only when that
+    /// drop would actually change the order.
     pub(super) fn set_nav_drag_hover(
         &mut self,
+        dragged: String,
         target: String,
         after: bool,
         cx: &mut Context<Self>,
     ) {
+        let mut ids: Vec<String> = {
+            let store = cx.global::<data::GameLibrary>();
+            let mut collections: Vec<&data::Collection> = store.collections.iter().collect();
+            collections.sort_by_key(|c| (c.nav_sort, c.name.clone()));
+            collections.iter().map(|c| c.id.clone()).collect()
+        };
+        let original = ids.clone();
+        if !move_in_order(&mut ids, &dragged, &target, after) || ids == original {
+            if self.nav_drag_hover.take().is_some() {
+                cx.notify();
+            }
+            return;
+        }
         if self.nav_drag_hover.as_ref() == Some(&(target.clone(), after)) {
             return;
         }
@@ -923,6 +938,21 @@ mod tests {
         let mut order = ids(&["a", "b", "c", "d"]);
         assert!(move_in_order(&mut order, "a", "c", false));
         assert_eq!(order, ids(&["b", "a", "c", "d"]));
+    }
+
+    #[test]
+    fn adjacent_no_op_sides_are_unchanged() {
+        // First item over the second's upper half.
+        let mut order = ids(&["a", "b", "c"]);
+        let original = order.clone();
+        assert!(move_in_order(&mut order, "a", "b", false));
+        assert_eq!(order, original);
+
+        // Last item over the second-last's lower half.
+        let mut order = ids(&["a", "b", "c", "d"]);
+        let original = order.clone();
+        assert!(move_in_order(&mut order, "d", "c", true));
+        assert_eq!(order, original);
     }
 
     #[test]
