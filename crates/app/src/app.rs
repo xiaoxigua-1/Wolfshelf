@@ -46,7 +46,7 @@ pub fn confirm_delete_game(id: String, title: String, window: &mut Window, cx: &
             .ok_text(t!("common.delete"))
             .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
             .on_ok(move |_, _, cx| {
-                let pool = cx.global::<crate::db::Database>().0.clone();
+                let pool = crate::db::pool(cx);
                 let _ = crate::runtime::block_on(crate::db::delete_game(&pool, &id));
                 crate::data::GameLibrary::remove(cx, &id);
                 true
@@ -73,7 +73,7 @@ pub fn refresh_game_metadata(id: String, window: &mut Window, cx: &mut App) {
     };
     let query = game.id.clone();
     log::info!("refreshing metadata for {} ({source})", game.id);
-    let pool = cx.global::<crate::db::Database>().0.clone();
+    let pool = crate::db::pool(cx);
     let settings = crate::settings::Settings::load();
     let token = Some(settings.bangumi_token.clone()).filter(|t| !t.is_empty());
     let locale = crate::scraper::dlsite::Locale::from_language(&settings.language);

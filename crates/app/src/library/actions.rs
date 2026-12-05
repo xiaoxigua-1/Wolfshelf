@@ -143,7 +143,7 @@ impl LibraryView {
         }
         self.syncing = true;
         let prev_active: HashSet<String> = self.sessions.keys().cloned().collect();
-        let pool = cx.global::<crate::db::Database>().0.clone();
+        let pool = crate::db::pool(cx);
         cx.spawn(async move |this, cx| {
             let reconcile = cx
                 .background_spawn(async move { reconcile_sessions(&pool, &ids, &prev_active) })
@@ -207,7 +207,7 @@ impl LibraryView {
 
     /// Load a game's play history for the Record tab.
     pub(super) fn load_history(&mut self, game_id: String, cx: &mut Context<Self>) {
-        let pool = cx.global::<crate::db::Database>().0.clone();
+        let pool = crate::db::pool(cx);
         let gid = game_id.clone();
         cx.spawn(async move |this, cx| {
             let list = cx
@@ -288,7 +288,7 @@ impl LibraryView {
 
         // Default the Record chart range to the game's recorded history.
         let handle = window.window_handle();
-        let pool = cx.global::<crate::db::Database>().0.clone();
+        let pool = crate::db::pool(cx);
         let gid = id.to_string();
         let gid_check = gid.clone();
         let start_picker = self.record_start_picker.clone();
@@ -497,7 +497,7 @@ impl LibraryView {
                 .ok_text(t!("common.delete"))
                 .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
                 .on_ok(move |_, _, cx| {
-                    let pool = cx.global::<crate::db::Database>().0.clone();
+                    let pool = crate::db::pool(cx);
                     let ids_bg = ids.clone();
                     cx.background_spawn(async move {
                         for id in ids_bg {
@@ -535,7 +535,7 @@ impl LibraryView {
         cx: &mut Context<Self>,
     ) {
         data::GameLibrary::add_membership(cx, &game_id, &collection_id);
-        let pool = cx.global::<crate::db::Database>().0.clone();
+        let pool = crate::db::pool(cx);
         cx.background_spawn(async move {
             let _ = crate::runtime::block_on(crate::db::add_game_to_collection(
                 &pool,
@@ -555,7 +555,7 @@ impl LibraryView {
         cx: &mut Context<Self>,
     ) {
         data::GameLibrary::remove_membership(cx, &game_id, &collection_id);
-        let pool = cx.global::<crate::db::Database>().0.clone();
+        let pool = crate::db::pool(cx);
         cx.background_spawn(async move {
             let _ = crate::runtime::block_on(crate::db::remove_game_from_collection(
                 &pool,
@@ -574,7 +574,7 @@ impl LibraryView {
         add_game: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        let pool = cx.global::<crate::db::Database>().0.clone();
+        let pool = crate::db::pool(cx);
         let game = add_game.clone();
         cx.spawn(async move |this, cx| {
             let created = cx
@@ -610,7 +610,7 @@ impl LibraryView {
     /// Rename a collection (memory + DB).
     pub(super) fn rename_collection(&mut self, id: String, name: String, cx: &mut Context<Self>) {
         data::GameLibrary::rename_collection(cx, &id, &name);
-        let pool = cx.global::<crate::db::Database>().0.clone();
+        let pool = crate::db::pool(cx);
         cx.background_spawn(async move {
             let _ = crate::runtime::block_on(crate::db::rename_collection(&pool, &id, &name));
         })
@@ -621,7 +621,7 @@ impl LibraryView {
     /// Delete a collection and its memberships (memory + DB).
     pub(super) fn delete_collection(&mut self, id: String, cx: &mut Context<Self>) {
         data::GameLibrary::remove_collection(cx, &id);
-        let pool = cx.global::<crate::db::Database>().0.clone();
+        let pool = crate::db::pool(cx);
         cx.background_spawn(async move {
             let _ = crate::runtime::block_on(crate::db::delete_collection(&pool, &id));
         })
@@ -632,7 +632,7 @@ impl LibraryView {
     /// Set the wall sort mode for one collection (memory + DB).
     pub(super) fn set_collection_sort(&mut self, id: String, sort: SortBy, cx: &mut Context<Self>) {
         data::GameLibrary::set_collection_sort(cx, &id, sort.id_part());
-        let pool = cx.global::<crate::db::Database>().0.clone();
+        let pool = crate::db::pool(cx);
         let sort_by = sort.id_part().to_string();
         cx.background_spawn(async move {
             let _ = crate::runtime::block_on(crate::db::set_collection_sort(&pool, &id, &sort_by));
@@ -655,7 +655,7 @@ impl LibraryView {
             .iter()
             .map(|c| c.id.clone())
             .collect();
-        let pool = cx.global::<crate::db::Database>().0.clone();
+        let pool = crate::db::pool(cx);
         cx.background_spawn(async move {
             let _ = crate::runtime::block_on(crate::db::reorder_collections(&pool, &ids));
         })
@@ -684,7 +684,7 @@ impl LibraryView {
             return;
         }
         data::GameLibrary::apply_nav_collection_order(cx, &ids);
-        let pool = cx.global::<crate::db::Database>().0.clone();
+        let pool = crate::db::pool(cx);
         cx.background_spawn(async move {
             let _ = crate::runtime::block_on(crate::db::reorder_nav_collections(&pool, &ids));
         })
@@ -869,7 +869,7 @@ impl LibraryView {
         settings.wall_all_position = all_position;
         settings.save();
         data::GameLibrary::apply_wall_order(cx, &positions);
-        let pool = cx.global::<crate::db::Database>().0.clone();
+        let pool = crate::db::pool(cx);
         cx.background_spawn(async move {
             let _ = crate::runtime::block_on(crate::db::reorder_collection_positions(
                 &pool, &positions,

@@ -176,12 +176,7 @@ impl LibraryView {
                     this.handle_game_click(&id, event, window, cx)
                 }))
                 .context_menu(move |menu, window, cx| {
-                    let collections: Vec<(String, String)> = cx
-                        .global::<data::GameLibrary>()
-                        .collections
-                        .iter()
-                        .map(|c| (c.id.clone(), c.name.clone()))
-                        .collect();
+                    let collections = data::GameLibrary::collection_options(cx);
                     let membership = cx
                         .global::<data::GameLibrary>()
                         .membership
@@ -204,12 +199,7 @@ impl LibraryView {
 
     pub(super) fn render_selection_bar(&self, cx: &mut Context<Self>) -> Div {
         let count = self.selection.len();
-        let collections: Vec<(String, String)> = cx
-            .global::<data::GameLibrary>()
-            .collections
-            .iter()
-            .map(|c| (c.id.clone(), c.name.clone()))
-            .collect();
+        let collections = data::GameLibrary::collection_options(cx);
         let hover_bg = cx.theme().secondary;
         let weak_add = cx.entity().downgrade();
         let add_menu = Popover::new("batch-collection")
@@ -1040,12 +1030,7 @@ impl LibraryView {
     pub(super) fn render_list(&self, cx: &mut Context<Self>) -> Div {
         let entries = self.list_layout(cx);
         // Collections + per-game membership, for the shared context menu.
-        let collections: Vec<(String, String)> = cx
-            .global::<data::GameLibrary>()
-            .collections
-            .iter()
-            .map(|c| (c.id.clone(), c.name.clone()))
-            .collect();
+        let collections = data::GameLibrary::collection_options(cx);
         let membership_all = cx.global::<data::GameLibrary>().membership.clone();
         let mut list = div()
             .id("library-list")

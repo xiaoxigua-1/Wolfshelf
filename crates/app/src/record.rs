@@ -50,7 +50,7 @@ impl RecordView {
     }
 
     fn load_sessions(&mut self, cx: &mut Context<Self>) {
-        let pool = cx.global::<crate::db::Database>().0.clone();
+        let pool = crate::db::pool(cx);
         cx.spawn(async move |this, cx| {
             let sessions = cx
                 .background_spawn(async move {

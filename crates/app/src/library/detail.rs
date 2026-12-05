@@ -179,12 +179,8 @@ impl LibraryView {
                                         .icon(IconName::Ellipsis)
                                         .tooltip(t!("game.manage"))
                                         .dropdown_menu(move |menu, window, cx| {
-                                            let collections: Vec<(String, String)> = cx
-                                                .global::<data::GameLibrary>()
-                                                .collections
-                                                .iter()
-                                                .map(|c| (c.id.clone(), c.name.clone()))
-                                                .collect();
+                                            let collections =
+                                                data::GameLibrary::collection_options(cx);
                                             let membership = cx
                                                 .global::<data::GameLibrary>()
                                                 .membership

@@ -216,7 +216,7 @@ impl BatchAddView {
         let settings = crate::settings::Settings::load();
         let token = Some(settings.bangumi_token.clone()).filter(|t| !t.is_empty());
         let locale = crate::scraper::dlsite::Locale::from_language(&settings.language);
-        let pool = cx.global::<crate::db::Database>().0.clone();
+        let pool = crate::db::pool(cx);
 
         self.rows[ix].status = RowStatus::Loading;
         cx.notify();

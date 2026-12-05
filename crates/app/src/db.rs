@@ -23,6 +23,11 @@ pub struct PlaySession {
 pub struct Database(pub SqlitePool);
 impl gpui_kit::Global for Database {}
 
+/// Clone the connection pool out of the gpui global.
+pub fn pool(cx: &gpui_kit::App) -> SqlitePool {
+    cx.global::<Database>().0.clone()
+}
+
 /// Database file path: sibling of the confy config file.
 pub fn db_path() -> std::path::PathBuf {
     Settings::config_path()

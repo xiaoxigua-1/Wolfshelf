@@ -270,6 +270,15 @@ impl GameLibrary {
         cx.refresh_windows();
     }
 
+    /// Collection id/name pairs for menus.
+    pub fn collection_options(cx: &gpui_kit::App) -> Vec<(String, String)> {
+        cx.global::<Self>()
+            .collections
+            .iter()
+            .map(|c| (c.id.clone(), c.name.clone()))
+            .collect()
+    }
+
     /// Apply wall sort positions (collection ids with their new `sort` value).
     pub fn apply_wall_order(cx: &mut gpui_kit::App, positions: &[(String, i64)]) {
         let store = cx.global_mut::<Self>();
