@@ -5,8 +5,8 @@ use crate::app::menu_item;
 use crate::data::{self, Game, PlayStatus};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    ActiveTheme, Icon, StyledExt, button::Button, checkbox::Checkbox, h_flex, input::Input,
-    menu::PopupMenuItem, popover::Popover, tooltip::Tooltip, v_flex,
+    ActiveTheme, Icon, StyledExt, button::Button, h_flex, input::Input, menu::PopupMenuItem,
+    popover::Popover, tag::Tag, tooltip::Tooltip, v_flex,
 };
 use rust_i18n::t;
 
@@ -1102,43 +1102,34 @@ impl LibraryView {
                             value: value.clone(),
                         };
                         let checked = filters.iter().any(|f| f == &game_filter);
+                        let tag = if checked {
+                            Tag::primary()
+                        } else {
+                            Tag::secondary().outline()
+                        };
                         let mut cell = div()
                             .id(SharedString::from(format!(
                                 "nav-filter-cell-{}-{ix}-{value}",
                                 field.id_part()
                             )))
-                            .w(px(item_width))
-                            .min_w_0();
+                            .cursor_pointer()
+                            .on_click(move |_, _, cx| {
+                                if let Some(lib) = lib.upgrade() {
+                                    lib.update(cx, |l, cx| {
+                                        l.set_filter_enabled(game_filter.clone(), !checked, cx)
+                                    });
+                                }
+                            })
+                            .child(tag.child(
+                                div().max_w(px(item_width)).truncate().child(value.clone()),
+                            ));
                         if text_width(value) + 36.0 > item_width {
                             let tip = value.clone();
                             cell = cell.tooltip(move |window, cx| {
                                 Tooltip::new(tip.clone()).build(window, cx)
                             });
                         }
-                        group = group.child(
-                            cell.child(
-                                Checkbox::new(SharedString::from(format!(
-                                    "nav-filter-{}-{ix}-{value}",
-                                    field.id_part()
-                                )))
-                                .accessibility_label(SharedString::from(value.clone()))
-                                .child(div().flex_1().min_w_0().truncate().child(value.clone()))
-                                .checked(checked)
-                                .on_change(
-                                    move |checked: &bool, _, cx| {
-                                        if let Some(lib) = lib.upgrade() {
-                                            lib.update(cx, |l, cx| {
-                                                l.set_filter_enabled(
-                                                    game_filter.clone(),
-                                                    *checked,
-                                                    cx,
-                                                )
-                                            });
-                                        }
-                                    },
-                                ),
-                            ),
-                        );
+                        group = group.child(cell);
                     }
                     menu = menu.child(group);
                 }
