@@ -398,7 +398,11 @@ impl LibraryView {
             div()
                 .id(SharedString::from(format!("wall-toggle-{key}")))
                 .flex_shrink_0()
-                .px_1()
+                .h(px(24.0))
+                .px_2()
+                .flex()
+                .items_center()
+                .justify_center()
                 .rounded(px(4.0))
                 .cursor_pointer()
                 .hover(|s| s.bg(cx.theme().secondary))
@@ -416,15 +420,11 @@ impl LibraryView {
                 }))
         });
 
-        let group_name = SharedString::from(format!("wall-head-{key}"));
         let header = h_flex()
             .id(SharedString::from(format!("wall-head-{key}")))
-            .group(group_name.clone())
             .items_center()
             .gap_3()
             .px_1()
-            .rounded(px(4.0))
-            .hover(|s| s.bg(cx.theme().secondary))
             .child(lead);
 
         let Some(cid) = collection_id else {
@@ -486,26 +486,34 @@ impl LibraryView {
                 menu
             });
 
-        // Remaining space doubles as the drag affordance: hovering the row
+        // Remaining space doubles as the drag affordance: hovering the zone
         // reveals a hamburger, and the whole header is draggable.
+        let drag_group = SharedString::from(format!("wall-drag-{key}"));
         let drag_hint = div()
             .id(SharedString::from(format!("wall-drag-hint-{key}")))
+            .group(drag_group.clone())
             .flex_1()
-            .h(px(20.0))
+            .h(px(24.0))
+            .px_2()
+            .rounded(px(4.0))
             .flex()
             .items_center()
             .justify_center()
-            .opacity(0.0)
-            .group_hover(group_name, |s| s.opacity(1.0))
             .cursor_pointer()
+            .hover(|s| s.bg(cx.theme().secondary))
             .tooltip(|window, cx| {
                 Tooltip::new(t!("collection.drag_hint").to_string()).build(window, cx)
             })
             .on_click(cx.listener(|this, _, _, cx| this.start_collection_sort_mode(cx)))
             .child(
-                Icon::new(IconName::Menu)
-                    .size(px(14.0))
-                    .text_color(cx.theme().muted_foreground),
+                div()
+                    .opacity(0.0)
+                    .group_hover(drag_group, |s| s.opacity(1.0))
+                    .child(
+                        Icon::new(IconName::Menu)
+                            .size(px(14.0))
+                            .text_color(cx.theme().muted_foreground),
+                    ),
             );
 
         let drag_title = label;
