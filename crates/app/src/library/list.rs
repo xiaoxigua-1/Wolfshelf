@@ -45,7 +45,13 @@ impl LibraryView {
         (width, gap)
     }
 
-    pub(super) fn poster(&self, game: &Game, width: f32, cx: &mut Context<Self>) -> Div {
+    pub(super) fn poster(
+        &self,
+        game: &Game,
+        width: f32,
+        scope: &str,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let id = game.id.clone();
         let selecting = self.selecting;
         let is_selection = self.selection.contains(&id);
@@ -60,7 +66,7 @@ impl LibraryView {
             .take(2)
             .filter_map(|w| w.chars().next())
             .collect();
-        let group_name = SharedString::from(format!("poster-{id}"));
+        let group_name = SharedString::from(format!("poster-{scope}-{id}"));
         // Render the cached cover image when available; otherwise a placeholder.
         let art: AnyElement = if let Some(path) = Self::cover_path_for(game) {
             img(path)
@@ -86,7 +92,7 @@ impl LibraryView {
         };
         v_flex().gap_1().w(px(width)).flex_shrink_0().child(
             div()
-                .id(SharedString::from(format!("poster-{id}")))
+                .id(SharedString::from(format!("poster-{scope}-{id}")))
                 .group(group_name.clone())
                 .w_full()
                 .aspect_ratio(2.0 / 3.0)
@@ -170,7 +176,7 @@ impl LibraryView {
                             .justify_center()
                             .child(
                                 div()
-                                    .id(SharedString::from(format!("play-{play_id}")))
+                                    .id(SharedString::from(format!("play-{scope}-{play_id}")))
                                     .size(px(46.0))
                                     .rounded_full()
                                     .bg(hsla(0.0, 0.0, 0.0, 0.6))
@@ -774,7 +780,7 @@ impl LibraryView {
                         }
                     });
                 for game in &members {
-                    grid = grid.child(self.poster(game, poster_width, cx));
+                    grid = grid.child(self.poster(game, poster_width, &key, cx));
                 }
                 if collapsed {
                     grid = grid.h(px(poster_width * 1.5)).overflow_hidden();
