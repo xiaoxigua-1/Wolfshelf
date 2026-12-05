@@ -14,9 +14,6 @@ function launcher() {
   gow_log "[exec] Starting: $*"
 
   exec dbus-run-session -- bash -c '
-    /usr/libexec/xdg-desktop-portal-gtk &
-    /usr/libexec/xdg-desktop-portal &
-    sleep 1
-    exec "$@"
+    exec /opt/gow/gamescope-launcher.sh "$@"
   ' bash "$@"
 }

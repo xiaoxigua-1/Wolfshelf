@@ -9,8 +9,6 @@ RUN dnf install -y umu-launcher /usr/bin/getopt \
     mesa-vulkan-drivers.i686 && \
     dnf clean all
 
-RUN chown -R 1000:1000 ${HOME}
-
 COPY --chmod=777 docker/gamespace/scripts/startup.sh /opt/gow/startup-app.sh
 COPY docker/gamespace/overlay /
 
