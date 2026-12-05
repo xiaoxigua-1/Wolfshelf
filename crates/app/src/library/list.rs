@@ -931,8 +931,12 @@ impl LibraryView {
     pub(super) fn list_layout(&self, cx: &App) -> Vec<ListEntry> {
         let games = self.visible_games(cx);
         let groups = self.collection_groups(&games, cx, false);
+        let filtering = !self.filters.is_empty() || !self.query.trim().is_empty();
         let mut entries = Vec::new();
         for (key, label, members) in groups {
+            if filtering && members.is_empty() {
+                continue;
+            }
             let collapsed = self.collapsed.contains(&key);
             let collection_id = key.strip_prefix("col:").and_then(|rest| {
                 if rest == "__all__" {
