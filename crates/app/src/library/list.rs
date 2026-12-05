@@ -37,6 +37,15 @@ impl LibraryView {
             )
     }
 
+    /// Capitalize only the first character, leaving the rest untouched.
+    fn capitalize_first(value: &str) -> String {
+        let mut chars = value.chars();
+        match chars.next() {
+            Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+            None => String::new(),
+        }
+    }
+
     /// Fixed poster width range so the wall looks the same at 1080p, 2K and
     /// 4K; rows wrap automatically when there is not enough horizontal space.
     fn wall_metrics(window: &Window) -> (f32, f32) {
@@ -392,7 +401,12 @@ impl LibraryView {
             .id(SharedString::from(format!("wall-lead-{key}")))
             .items_center()
             .gap_3()
-            .child(div().text_base().font_semibold().child(label.clone()))
+            .child(
+                div()
+                    .text_base()
+                    .font_semibold()
+                    .child(Self::capitalize_first(&label)),
+            )
             .child(
                 div()
                     .text_xs()
@@ -515,13 +529,11 @@ impl LibraryView {
             .on_click(cx.listener(|this, _, _, cx| this.start_collection_sort_mode(cx)))
             .child(
                 div()
-                    .opacity(0.0)
-                    .group_hover(drag_group, |s| s.opacity(1.0))
-                    .child(
-                        Icon::new(IconName::Menu)
-                            .size(px(14.0))
-                            .text_color(cx.theme().muted_foreground),
-                    ),
+                    .w(px(32.0))
+                    .h(px(2.0))
+                    .rounded_full()
+                    .bg(cx.theme().border)
+                    .group_hover(drag_group, |s| s.h(px(4.0)).bg(cx.theme().primary)),
             );
 
         let drag_title = label;
@@ -1316,7 +1328,13 @@ impl LibraryView {
                         .text_color(cx.theme().muted_foreground)
                         .hover(|s| s.text_color(cx.theme().foreground))
                         .child(Icon::new(chevron).size(px(12.0)))
-                        .child(div().flex_1().min_w_0().truncate().child(label.clone()))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(label.to_uppercase()),
+                        )
                         .child(div().opacity(0.6).child(format!("{count}")))
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.toggle_group(key.clone(), cx)),
