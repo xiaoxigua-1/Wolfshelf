@@ -60,6 +60,7 @@ impl LibraryView {
             .take(2)
             .filter_map(|w| w.chars().next())
             .collect();
+        let group_name = SharedString::from(format!("poster-{id}"));
         // Render the cached cover image when available; otherwise a placeholder.
         let art: AnyElement = if let Some(path) = Self::cover_path_for(game) {
             img(path)
@@ -83,126 +84,141 @@ impl LibraryView {
                 .child(initials)
                 .into_any_element()
         };
-        v_flex()
-            .gap_1()
-            .w(px(width))
-            .flex_shrink_0()
-            .child(
-                div()
-                    .id(SharedString::from(format!("poster-{id}")))
-                    .group("poster")
-                    .w_full()
-                    .aspect_ratio(2.0 / 3.0)
-                    .rounded(px(10.0))
-                    .overflow_hidden()
-                    .border_2()
-                    .border_color(gpui_kit::transparent_black())
-                    .hover(|s| s.border_color(cx.theme().primary))
-                    .when(is_selection, |s| s.border_color(cx.theme().primary))
-                    .cursor_pointer()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(art)
-                    .when(selecting, |s| {
-                        s.child(
+        v_flex().gap_1().w(px(width)).flex_shrink_0().child(
+            div()
+                .id(SharedString::from(format!("poster-{id}")))
+                .group(group_name.clone())
+                .w_full()
+                .aspect_ratio(2.0 / 3.0)
+                .rounded(px(10.0))
+                .overflow_hidden()
+                .border_2()
+                .border_color(gpui_kit::transparent_black())
+                .hover(|s| s.border_color(cx.theme().primary))
+                .when(is_selection, |s| s.border_color(cx.theme().primary))
+                .cursor_pointer()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(art)
+                .child(
+                    div()
+                        .absolute()
+                        .bottom_0()
+                        .left_0()
+                        .w_full()
+                        .h(px(64.0))
+                        .px_2()
+                        .pb_2()
+                        .flex()
+                        .items_end()
+                        .bg(linear_gradient(
+                            180.0,
+                            linear_color_stop(hsla(0.0, 0.0, 0.0, 0.0), 0.0),
+                            linear_color_stop(hsla(0.0, 0.0, 0.0, 0.85), 1.0),
+                        ))
+                        .opacity(0.0)
+                        .group_hover(group_name.clone(), |s| s.opacity(1.0))
+                        .child(
                             div()
-                                .absolute()
-                                .top_2()
-                                .left_2()
-                                .size(px(22.0))
-                                .rounded(px(6.0))
-                                .border_2()
-                                .border_color(hsla(0.0, 0.0, 1.0, 0.8))
-                                .bg(if is_selection {
-                                    cx.theme().primary
-                                } else {
-                                    hsla(0.0, 0.0, 0.0, 0.55)
-                                })
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .when(is_selection, |s| {
-                                    s.child(
-                                        Icon::new(IconName::Check)
-                                            .size(px(14.0))
+                                .text_xs()
+                                .font_medium()
+                                .text_color(hsla(0.0, 0.0, 1.0, 1.0))
+                                .truncate()
+                                .child(game.title.clone()),
+                        ),
+                )
+                .when(selecting, |s| {
+                    s.child(
+                        div()
+                            .absolute()
+                            .top_2()
+                            .left_2()
+                            .size(px(22.0))
+                            .rounded(px(6.0))
+                            .border_2()
+                            .border_color(hsla(0.0, 0.0, 1.0, 0.8))
+                            .bg(if is_selection {
+                                cx.theme().primary
+                            } else {
+                                hsla(0.0, 0.0, 0.0, 0.55)
+                            })
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .when(is_selection, |s| {
+                                s.child(
+                                    Icon::new(IconName::Check)
+                                        .size(px(14.0))
+                                        .text_color(hsla(0.0, 0.0, 1.0, 1.0)),
+                                )
+                            }),
+                    )
+                })
+                .when(menu_running && !selecting, |s| {
+                    // Wolf-UI style play button, shown only while the game is
+                    // running: click to reconnect into the live stream.
+                    s.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .w_full()
+                            .h_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("play-{play_id}")))
+                                    .size(px(46.0))
+                                    .rounded_full()
+                                    .bg(hsla(0.0, 0.0, 0.0, 0.6))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(cx.theme().primary))
+                                    .child(
+                                        Icon::new(IconName::Play)
+                                            .size(px(22.0))
                                             .text_color(hsla(0.0, 0.0, 1.0, 1.0)),
                                     )
-                                }),
-                        )
-                    })
-                    .when(menu_running && !selecting, |s| {
-                        // Wolf-UI style play button, shown only while the game is
-                        // running: click to reconnect into the live stream.
-                        s.child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .left_0()
-                                .w_full()
-                                .h_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(
-                                    div()
-                                        .id(SharedString::from(format!("play-{play_id}")))
-                                        .size(px(46.0))
-                                        .rounded_full()
-                                        .bg(hsla(0.0, 0.0, 0.0, 0.6))
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .cursor_pointer()
-                                        .hover(|s| s.bg(cx.theme().primary))
-                                        .child(
-                                            Icon::new(IconName::Play)
-                                                .size(px(22.0))
-                                                .text_color(hsla(0.0, 0.0, 1.0, 1.0)),
-                                        )
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            this.reconnect_game(play_id.clone(), cx);
-                                        })),
-                                ),
-                        )
-                    })
-                    .on_click(cx.listener(move |this, event, window, cx| {
-                        this.handle_game_click(&id, event, window, cx)
-                    }))
-                    .context_menu(move |menu, window, cx| {
-                        let collections: Vec<(String, String)> = cx
-                            .global::<data::GameLibrary>()
-                            .collections
-                            .iter()
-                            .map(|c| (c.id.clone(), c.name.clone()))
-                            .collect();
-                        let membership = cx
-                            .global::<data::GameLibrary>()
-                            .membership
-                            .get(&menu_id)
-                            .cloned()
-                            .unwrap_or_default();
-                        Self::game_menu(
-                            menu,
-                            window,
-                            cx,
-                            &menu_game,
-                            menu_running,
-                            &collections,
-                            &membership,
-                            &menu_weak,
-                        )
-                    }),
-            )
-            .child(
-                div()
-                    .w_full()
-                    .text_xs()
-                    .font_medium()
-                    .truncate()
-                    .child(game.title.clone()),
-            )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.reconnect_game(play_id.clone(), cx);
+                                    })),
+                            ),
+                    )
+                })
+                .on_click(cx.listener(move |this, event, window, cx| {
+                    this.handle_game_click(&id, event, window, cx)
+                }))
+                .context_menu(move |menu, window, cx| {
+                    let collections: Vec<(String, String)> = cx
+                        .global::<data::GameLibrary>()
+                        .collections
+                        .iter()
+                        .map(|c| (c.id.clone(), c.name.clone()))
+                        .collect();
+                    let membership = cx
+                        .global::<data::GameLibrary>()
+                        .membership
+                        .get(&menu_id)
+                        .cloned()
+                        .unwrap_or_default();
+                    Self::game_menu(
+                        menu,
+                        window,
+                        cx,
+                        &menu_game,
+                        menu_running,
+                        &collections,
+                        &membership,
+                        &menu_weak,
+                    )
+                }),
+        )
     }
 
     pub(super) fn render_selection_bar(&self, cx: &mut Context<Self>) -> Div {
