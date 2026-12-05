@@ -48,10 +48,18 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
 
     let client = build_client(settings)?;
     // Avoid triggering Wolf's error path (which crashes when `container create`
-    // fails): only launch if the image is actually present on the host.
-    if client.inspect_image(image).await.is_err() {
-        log::error!("launch image {image} is not available to Wolf");
-        return Err(WolfError::ImageUnavailable(image.to_string()));
+    // fails): only launch if the image is actually present on the host. Wolf's
+    // inspect proxy can fail transiently while podman is busy, so retry once
+    // and log the real error instead of always reporting a missing image.
+    if let Err(err) = client.inspect_image(image).await {
+        if !matches!(&err, wolf_api::Error::Api(msg) if msg.starts_with("HTTP 404")) {
+            log::warn!("inspect image {image} failed ({err}); retrying once");
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        }
+        if let Err(err) = client.inspect_image(image).await {
+            log::error!("launch image {image} is not available to Wolf: {err}");
+            return Err(WolfError::ImageUnavailable(image.to_string()));
+        }
     }
 
     // The active stream session (its ReflType exposes the session id as
@@ -233,7 +241,9 @@ pub fn spawn_event_watcher(tx: UnboundedSender<()>) {
     crate::runtime::spawn(async move {
         loop {
             let settings = Settings::load();
-            let _ = watch_events(&settings, &tx).await;
+            if let Err(err) = watch_events(&settings, &tx).await {
+                log::warn!("wolf events watcher: {err}");
+            }
             let _ = tx.send(());
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
         }
