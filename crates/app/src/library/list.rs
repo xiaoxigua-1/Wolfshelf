@@ -1248,20 +1248,11 @@ impl LibraryView {
                         let drag_title = label.clone();
                         let cid_drag = cid.clone();
                         let cid_col_drop = cid.clone();
-                        let drop_after = std::rc::Rc::new(std::cell::Cell::new(false));
-                        let drop_after_move = drop_after.clone();
-                        let drop_after_final = drop_after.clone();
                         header = header
                             .on_drag(CollectionDrag(cid_drag), move |_, _, _, cx| {
                                 cx.new(|_| GameDragPreview {
                                     title: drag_title.clone(),
                                 })
-                            })
-                            .on_drag_move(move |event: &DragMoveEvent<CollectionDrag>, _, _| {
-                                let mid = (event.bounds.top().as_f32()
-                                    + event.bounds.bottom().as_f32())
-                                    / 2.0;
-                                drop_after_move.set(event.event.position.y.as_f32() > mid);
                             })
                             .drag_over::<CollectionDrag>(move |style, _, _, _| {
                                 style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
@@ -1270,7 +1261,6 @@ impl LibraryView {
                                 this.reorder_nav_collection(
                                     drag.0.clone(),
                                     cid_col_drop.clone(),
-                                    drop_after_final.get(),
                                     cx,
                                 );
                             }));

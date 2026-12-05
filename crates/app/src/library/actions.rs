@@ -617,7 +617,6 @@ impl LibraryView {
         &mut self,
         dragged: String,
         target: String,
-        after: bool,
         cx: &mut Context<Self>,
     ) {
         if dragged == target {
@@ -632,11 +631,11 @@ impl LibraryView {
         let Some(from) = ids.iter().position(|id| id == &dragged) else {
             return;
         };
-        ids.remove(from);
         let Some(to) = ids.iter().position(|id| id == &target) else {
             return;
         };
-        let insert_at = (to + usize::from(after)).min(ids.len());
+        ids.remove(from);
+        let insert_at = to.min(ids.len());
         ids.insert(insert_at, dragged);
         data::GameLibrary::apply_nav_collection_order(cx, &ids);
         let pool = cx.global::<crate::db::Database>().0.clone();
