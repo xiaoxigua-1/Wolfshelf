@@ -711,33 +711,49 @@ impl LibraryView {
             // are skipped here (they still show in the sidebar as drop targets).
             let groups = self.collection_groups(&games, cx, true);
             let (poster_width, gap) = Self::wall_metrics(window);
-            let available =
-                (window.viewport_size().width.as_f32() - 56.0 - self.wall_nav_width - 40.0)
-                    .max(poster_width);
-            let columns = (((available + gap) / (poster_width + gap)).floor() as usize).max(1);
             let mut content = v_flex().gap_6();
             for (key, label, members) in groups {
                 if members.is_empty() {
                     continue;
                 }
                 let count = members.len();
-                let multi_line = count > columns;
+                let multi_line = self.wall_multiline.get(&key).copied().unwrap_or(false);
                 let collapsed = multi_line && self.wall_collapsed.contains(&key);
                 content =
                     content.child(self.wall_section_header(&key, label, count, multi_line, cx));
-                let visible = if collapsed {
-                    &members[..columns.min(count)]
-                } else {
-                    &members[..]
-                };
+                let weak = cx.entity().downgrade();
+                let key_for_rows = key.clone();
                 let mut grid = div()
                     .w_full()
                     .flex()
                     .flex_wrap()
                     .gap_x(px(gap))
-                    .gap_y(px(gap * 1.4));
-                for game in visible {
+                    .gap_y(px(gap * 1.4))
+                    .on_children_prepainted(move |bounds, window, cx| {
+                        let Some(first) = bounds.first() else {
+                            return;
+                        };
+                        let first_top = first.top().as_f32();
+                        let multi = bounds
+                            .iter()
+                            .any(|b| (b.top().as_f32() - first_top).abs() > 1.0);
+                        if let Some(view) = weak.upgrade() {
+                            let key = key_for_rows.clone();
+                            window.defer(cx, move |_, cx| {
+                                let _ = view.update(cx, |view, cx| {
+                                    if view.wall_multiline.insert(key.clone(), multi) != Some(multi)
+                                    {
+                                        cx.notify();
+                                    }
+                                });
+                            });
+                        }
+                    });
+                for game in &members {
                     grid = grid.child(self.poster(game, poster_width, cx));
+                }
+                if collapsed {
+                    grid = grid.h(px(poster_width * 1.5)).overflow_hidden();
                 }
                 content = content.child(grid);
             }

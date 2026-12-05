@@ -223,8 +223,8 @@ pub struct LibraryView {
     collapsed: HashSet<String>,
     /// Collapsed group keys on the game wall (independent of the nav).
     wall_collapsed: HashSet<String>,
-    /// Current width of the library nav panel, used to size wall rows.
-    wall_nav_width: f32,
+    /// Whether each wall group wraps onto more than one poster row.
+    wall_multiline: HashMap<String, bool>,
     /// Full-screen collection reorder mode and its working order.
     pub collection_sort_mode: bool,
     collection_sort_order: Vec<String>,
@@ -303,7 +303,7 @@ impl LibraryView {
             syncing: false,
             collapsed: HashSet::new(),
             wall_collapsed: HashSet::new(),
-            wall_nav_width: 270.0,
+            wall_multiline: HashMap::new(),
             collection_sort_mode: false,
             collection_sort_order: Vec::new(),
             collection_sort_dragging: None,
@@ -471,25 +471,7 @@ impl Render for LibraryView {
         }
         right = right.child(div().flex_1().min_h_0().overflow_hidden().child(content));
 
-        let weak_layout = cx.entity().downgrade();
         h_resizable("library-split")
-            .on_resize(move |state, _, cx| {
-                let width = state
-                    .read(cx)
-                    .sizes()
-                    .first()
-                    .copied()
-                    .unwrap_or(px(270.0))
-                    .as_f32();
-                if let Some(view) = weak_layout.upgrade() {
-                    view.update(cx, |view, cx| {
-                        if (view.wall_nav_width - width).abs() > 0.5 {
-                            view.wall_nav_width = width;
-                            cx.notify();
-                        }
-                    });
-                }
-            })
             .child(
                 resizable_panel()
                     .size(px(270.0))
