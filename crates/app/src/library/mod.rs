@@ -227,6 +227,8 @@ pub struct LibraryView {
     wall_multiline: HashMap<String, bool>,
     /// Collection and half currently hovered while dragging in the nav.
     nav_drag_hover: Option<(String, bool)>,
+    /// Measured bounds of nav groups (collection id -> top, bottom).
+    nav_group_bounds: HashMap<String, (f32, f32)>,
     /// Full-screen collection reorder mode and its working order.
     pub collection_sort_mode: bool,
     collection_sort_order: Vec<String>,
@@ -307,6 +309,7 @@ impl LibraryView {
             wall_collapsed: HashSet::new(),
             wall_multiline: HashMap::new(),
             nav_drag_hover: None,
+            nav_group_bounds: HashMap::new(),
             collection_sort_mode: false,
             collection_sort_order: Vec::new(),
             collection_sort_dragging: None,

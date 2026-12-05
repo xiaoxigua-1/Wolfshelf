@@ -1131,35 +1131,42 @@ impl LibraryView {
         children: Vec<AnyElement>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let mut group = v_flex()
+        let mut base = v_flex();
+        if let Some(cid) = collection_id.clone() {
+            let weak = cx.entity().downgrade();
+            base = base.on_children_prepainted(move |bounds, window, cx| {
+                let Some(top) = bounds.iter().map(|b| b.top().as_f32()).reduce(f32::min) else {
+                    return;
+                };
+                let bottom = bounds
+                    .iter()
+                    .map(|b| b.bottom().as_f32())
+                    .reduce(f32::max)
+                    .unwrap_or(top);
+                if let Some(view) = weak.upgrade() {
+                    let cid = cid.clone();
+                    window.defer(cx, move |_, cx| {
+                        let _ = view.update(cx, |view, cx| {
+                            if view.nav_group_bounds.get(&cid).copied() != Some((top, bottom)) {
+                                view.nav_group_bounds.insert(cid, (top, bottom));
+                            }
+                        });
+                    });
+                }
+            });
+        }
+        let mut group = base
             .id(SharedString::from(format!("nav-group-{key}")))
             .w_full()
             .children(children);
+        group = group
+            .drag_over::<CollectionDrag>(move |style, _, _, _| {
+                style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
+            })
+            .on_drop(cx.listener(|this, drag: &CollectionDrag, _, cx| {
+                this.commit_nav_drag(drag.0.clone(), cx)
+            }));
         if let Some(cid) = collection_id {
-            let weak = cx.entity().downgrade();
-            let target = cid.clone();
-            let target_drop = cid.clone();
-            group = group
-                .on_drag_move(move |event: &DragMoveEvent<CollectionDrag>, _, cx| {
-                    let dragged = event.drag(cx).0.clone();
-                    let mid = (event.bounds.top().as_f32() + event.bounds.bottom().as_f32()) / 2.0;
-                    let after = event.event.position.y.as_f32() > mid;
-                    if let Some(view) = weak.upgrade() {
-                        view.update(cx, |view, cx| {
-                            if dragged == target {
-                                view.clear_nav_drag_hover(cx);
-                            } else {
-                                view.set_nav_drag_hover(target.clone(), after, cx);
-                            }
-                        });
-                    }
-                })
-                .drag_over::<CollectionDrag>(move |style, _, _, _| {
-                    style.bg(hsla(223.0 / 360.0, 0.6, 0.5, 0.25))
-                })
-                .on_drop(cx.listener(move |this, drag: &CollectionDrag, _, cx| {
-                    this.drop_nav_collection(drag.0.clone(), target_drop.clone(), cx);
-                }));
             if cx.has_active_drag()
                 && let Some((hovered, after)) = self.nav_drag_hover.as_ref()
                 && hovered == &cid
@@ -1511,6 +1518,35 @@ impl LibraryView {
             let group = std::mem::take(&mut group_key);
             list = list.child(self.nav_group(group, cid, children, cx));
         }
+
+        let drag_weak = cx.entity().downgrade();
+        list = list
+            .on_drag_move(move |event: &DragMoveEvent<CollectionDrag>, _, cx| {
+                let y = event.event.position.y.as_f32();
+                let dragged = event.drag(cx).0.clone();
+                if let Some(view) = drag_weak.upgrade() {
+                    view.update(cx, |view, cx| {
+                        let hovered = view
+                            .nav_group_bounds
+                            .iter()
+                            .find(|(_, (top, bottom))| y >= *top && y <= *bottom)
+                            .map(|(cid, (top, bottom))| (cid.clone(), *top, *bottom));
+                        match hovered {
+                            Some((cid, top, bottom)) => {
+                                if cid == dragged {
+                                    view.clear_nav_drag_hover(cx);
+                                } else {
+                                    view.set_nav_drag_hover(cid, y > (top + bottom) / 2.0, cx);
+                                }
+                            }
+                            None => view.clear_nav_drag_hover(cx),
+                        }
+                    });
+                }
+            })
+            .on_drop(cx.listener(|this, drag: &CollectionDrag, _, cx| {
+                this.commit_nav_drag(drag.0.clone(), cx);
+            }));
 
         // Relative wrapper with a floating PositionButton (vnite §5.1).
         let mut wrapper = div().relative().flex_1().min_h_0().w_full().child(list);

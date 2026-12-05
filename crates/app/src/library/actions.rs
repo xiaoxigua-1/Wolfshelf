@@ -629,18 +629,9 @@ impl LibraryView {
             collections.sort_by_key(|c| (c.nav_sort, c.name.clone()));
             collections.iter().map(|c| c.id.clone()).collect()
         };
-        let Some(from) = ids.iter().position(|id| id == &dragged) else {
+        if !move_in_order(&mut ids, &dragged, &target, after) {
             return;
-        };
-        let Some(to) = ids.iter().position(|id| id == &target) else {
-            return;
-        };
-        ids.remove(from);
-        let Some(to) = ids.iter().position(|id| id == &target) else {
-            return;
-        };
-        let insert_at = (to + usize::from(after)).min(ids.len());
-        ids.insert(insert_at, dragged);
+        }
         data::GameLibrary::apply_nav_collection_order(cx, &ids);
         let pool = cx.global::<crate::db::Database>().0.clone();
         cx.background_spawn(async move {
@@ -665,15 +656,9 @@ impl LibraryView {
     }
 
     /// Commit the drop using the recorded insertion half, then clear it.
-    pub(super) fn drop_nav_collection(
-        &mut self,
-        dragged: String,
-        target: String,
-        cx: &mut Context<Self>,
-    ) {
-        let after = match &self.nav_drag_hover {
-            Some((hovered, after)) if hovered == &target => *after,
-            _ => false,
+    pub(super) fn commit_nav_drag(&mut self, dragged: String, cx: &mut Context<Self>) {
+        let Some((target, after)) = self.nav_drag_hover.clone() else {
+            return;
         };
         self.nav_drag_hover = None;
         self.reorder_nav_collection(dragged, target, after, cx);
@@ -901,4 +886,53 @@ fn reconcile_sessions(
         active,
         ended,
     })
+}
+
+/// Move `dragged` next to `target` in a nav order; `after` selects the far side.
+fn move_in_order(ids: &mut Vec<String>, dragged: &str, target: &str, after: bool) -> bool {
+    if dragged == target {
+        return false;
+    }
+    let Some(from) = ids.iter().position(|id| id == dragged) else {
+        return false;
+    };
+    ids.remove(from);
+    let Some(to) = ids.iter().position(|id| id == target) else {
+        ids.insert(from, dragged.to_string());
+        return false;
+    };
+    let insert_at = (to + usize::from(after)).min(ids.len());
+    ids.insert(insert_at, dragged.to_string());
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::move_in_order;
+
+    fn ids(values: &[&str]) -> Vec<String> {
+        values.iter().map(|v| v.to_string()).collect()
+    }
+
+    #[test]
+    fn moves_down_after_and_before() {
+        let mut order = ids(&["a", "b", "c", "d"]);
+        assert!(move_in_order(&mut order, "a", "c", true));
+        assert_eq!(order, ids(&["b", "c", "a", "d"]));
+
+        let mut order = ids(&["a", "b", "c", "d"]);
+        assert!(move_in_order(&mut order, "a", "c", false));
+        assert_eq!(order, ids(&["b", "a", "c", "d"]));
+    }
+
+    #[test]
+    fn moves_up_after_and_before() {
+        let mut order = ids(&["a", "b", "c", "d"]);
+        assert!(move_in_order(&mut order, "d", "b", true));
+        assert_eq!(order, ids(&["a", "b", "d", "c"]));
+
+        let mut order = ids(&["a", "b", "c", "d"]);
+        assert!(move_in_order(&mut order, "d", "b", false));
+        assert_eq!(order, ids(&["a", "d", "b", "c"]));
+    }
 }
