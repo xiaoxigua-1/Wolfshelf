@@ -554,9 +554,25 @@ async fn docker_container_mounts(container_id: &str) -> Option<Vec<HostMount>> {
     None
 }
 
+/// Host path translation can be turned off during development with
+/// `WOLFSHELF_HOST_MOUNTS=0` (also accepts false/off/no).
+fn host_mount_translation_enabled() -> bool {
+    match std::env::var("WOLFSHELF_HOST_MOUNTS") {
+        Ok(value) => !matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "0" | "false" | "off" | "no"
+        ),
+        Err(_) => true,
+    }
+}
+
 /// Host path for a path inside this container. Returns `None` when not
 /// running inside a container or when the Docker API is unavailable.
 async fn host_mount_path(local_path: &Path) -> Option<std::path::PathBuf> {
+    if !host_mount_translation_enabled() {
+        log::debug!("host mount translation disabled by WOLFSHELF_HOST_MOUNTS");
+        return None;
+    }
     let container_id = current_container_id()?;
     let mountinfo = std::fs::read_to_string("/proc/self/mountinfo").ok()?;
     let mounts = parse_mountinfo(&mountinfo);
