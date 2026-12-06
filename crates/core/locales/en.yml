@@ -295,3 +295,8 @@ library.reloaded: "Reloaded %{count} games from the admin library"
 library.reload_desc: "Re-read the game library saved by the admin app"
 
 admin.games.menu: "More actions"
+
+admin.games.selected: "%{count} selected"
+admin.games.apply_proton: "Apply Proton version"
+admin.games.proton_placeholder: "Proton version"
+admin.games.refreshed: "Refreshed %{count} games"

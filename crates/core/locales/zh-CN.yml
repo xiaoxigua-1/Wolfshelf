@@ -295,3 +295,8 @@ library.reloaded: "已从管理端重新加载 %{count} 个游戏"
 library.reload_desc: "重新读取管理端保存的游戏库"
 
 admin.games.menu: "更多操作"
+
+admin.games.selected: "已选 %{count} 个"
+admin.games.apply_proton: "应用 Proton 版本"
+admin.games.proton_placeholder: "Proton 版本"
+admin.games.refreshed: "已更新 %{count} 个游戏"

@@ -1,12 +1,15 @@
 //! Game library management table.
 
+use std::collections::HashSet;
+
 use gpui_kit::assets::IconName;
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::{
-    ActiveTheme, StyledExt,
+    ActiveTheme, IndexPath, StyledExt, WindowExt as _,
     button::{Button, ButtonVariants as _},
+    checkbox::Checkbox,
     h_flex,
     menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
+    select::{Select, SelectState},
     v_flex,
 };
 use gpui_kit::{prelude::FluentBuilder as _, *};
@@ -16,14 +19,24 @@ use wolfshelf_core::data::{self, Game};
 use wolfshelf_ui::empty_state;
 
 pub struct GamesView {
-    selected: Option<String>,
+    selected: HashSet<String>,
+    proton_choice: Entity<SelectState<Vec<String>>>,
     scroll: ScrollHandle,
 }
 
 impl GamesView {
-    pub fn new(_: &mut Window, _cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let proton_choice = cx.new(|cx| {
+            SelectState::new(
+                vec!["UMU-Proton".to_string(), "GE-Proton".to_string()],
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
         Self {
-            selected: None,
+            selected: HashSet::new(),
+            proton_choice,
             scroll: ScrollHandle::new(),
         }
     }
@@ -34,14 +47,38 @@ impl GamesView {
         games
     }
 
-    fn delete(&mut self, id: String, cx: &mut Context<Self>) {
-        data::GameLibrary::remove(cx, &id);
-        let mut library = AdminLibrary::load();
-        library.remove(&id);
-        library.save();
-        if self.selected.as_deref() == Some(id.as_str()) {
-            self.selected = None;
+    fn toggle(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !self.selected.remove(id) {
+            self.selected.insert(id.to_string());
         }
+        cx.notify();
+    }
+
+    fn set_all(
+        &mut self,
+        ids: impl IntoIterator<Item = String>,
+        selected: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if selected {
+            self.selected.extend(ids);
+        } else {
+            self.selected.clear();
+        }
+        cx.notify();
+    }
+
+    fn delete(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
+        if ids.is_empty() {
+            return;
+        }
+        let mut library = AdminLibrary::load();
+        for id in &ids {
+            data::GameLibrary::remove(cx, id);
+            library.remove(id);
+            self.selected.remove(id);
+        }
+        library.save();
         cx.notify();
     }
 
@@ -59,6 +96,14 @@ impl GamesView {
         cell
     }
 
+    fn targets(&self, single: &str) -> Vec<String> {
+        if self.selected.contains(single) {
+            self.selected.iter().cloned().collect()
+        } else {
+            vec![single.to_string()]
+        }
+    }
+
     /// Shared menu used by the row's context menu and the "⋯" button.
     fn game_menu(
         menu: PopupMenu,
@@ -67,14 +112,15 @@ impl GamesView {
         id: String,
         weak: WeakEntity<Self>,
     ) -> PopupMenu {
-        let id_edit = id.clone();
         let edit_weak = weak.clone();
+        let id_edit = id.clone();
         let menu = menu.item(PopupMenuItem::new(t!("admin.games.edit")).on_click(
             move |_, window, cx| {
                 if let Some(view) = edit_weak.upgrade() {
                     let id = id_edit.clone();
                     view.update(cx, |view, cx| {
-                        view.selected = Some(id.clone());
+                        view.selected.clear();
+                        view.selected.insert(id.clone());
                         cx.notify();
                     });
                     super::manage::properties::prompt_properties(id, window, cx);
@@ -82,66 +128,145 @@ impl GamesView {
             },
         ));
 
-        let id_refresh = id.clone();
         let refresh_weak = weak.clone();
+        let id_refresh = id.clone();
         let menu = menu.item(PopupMenuItem::new(t!("admin.games.refresh")).on_click(
             move |_, window, cx| {
                 if let Some(view) = refresh_weak.upgrade() {
-                    view.update(cx, |view, cx| view.refresh(id_refresh.clone(), window, cx));
+                    view.update(cx, |view, cx| {
+                        let ids = view.targets(&id_refresh);
+                        view.refresh(ids, window, cx);
+                    });
                 }
             },
         ));
 
-        let id_delete = id.clone();
         let delete_weak = weak;
+        let id_delete = id;
         menu.separator()
             .item(
                 PopupMenuItem::new(t!("admin.games.delete")).on_click(move |_, _, cx| {
                     if let Some(view) = delete_weak.upgrade() {
-                        let id = id_delete.clone();
-                        view.update(cx, |view, cx| view.delete(id, cx));
+                        view.update(cx, |view, cx| {
+                            let ids = view.targets(&id_delete);
+                            view.delete(ids, cx);
+                        });
                     }
                 }),
             )
     }
 
-    fn refresh(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(game) = data::GameLibrary::game(cx, &id) else {
+    /// Re-scrape metadata for one or more games, persisting to the TOML.
+    fn refresh(&mut self, ids: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        if ids.is_empty() {
             return;
+        }
+        let games: Vec<Game> = {
+            let store = cx.global::<data::GameLibrary>();
+            ids.iter()
+                .filter_map(|id| store.games.iter().find(|g| &g.id == id).cloned())
+                .collect()
         };
         let handle = window.window_handle();
         cx.spawn(async move |_, cx| {
             let updated = cx
                 .background_spawn(async move {
-                    wolfshelf_core::runtime::block_on(wolfshelf_core::ops::refresh_metadata(&game))
+                    wolfshelf_core::runtime::block_on(async {
+                        let mut results = Vec::new();
+                        for game in games {
+                            match wolfshelf_core::ops::refresh_metadata(&game).await {
+                                Ok(game) => results.push(game),
+                                Err(err) => log::warn!("refresh {} failed: {err}", game.id),
+                            }
+                        }
+                        results
+                    })
                 })
                 .await;
-            let _ = cx.update_window(handle, move |_, window, cx| match updated {
-                Ok(game) => {
-                    let mut library = AdminLibrary::load();
-                    library.upsert(&game);
-                    library.save();
-                    data::GameLibrary::replace(cx, game);
-                    window.push_notification(t!("properties.saved"), cx);
-                }
-                Err(err) => {
-                    log::warn!("metadata refresh failed for {id}: {err}");
+            let count = updated.len();
+            let _ = cx.update_window(handle, move |_, window, cx| {
+                if count == 0 {
                     window.push_notification(
-                        t!("notification.refresh_failed", error = err).to_string(),
+                        t!("notification.refresh_failed", error = "no games updated").to_string(),
                         cx,
                     );
+                    return;
                 }
+                let mut library = AdminLibrary::load();
+                for game in updated {
+                    library.upsert(&game);
+                    data::GameLibrary::replace(cx, game);
+                }
+                library.save();
+                window
+                    .push_notification(t!("admin.games.refreshed", count = count).to_string(), cx);
             });
         })
         .detach();
     }
 
+    /// Apply the selected Proton version to every selected game.
+    fn apply_proton(&mut self, cx: &mut Context<Self>) {
+        if self.selected.is_empty() {
+            return;
+        }
+        let proton = self
+            .proton_choice
+            .read(cx)
+            .selected_value()
+            .cloned()
+            .unwrap_or_else(|| "UMU-Proton".to_string());
+        let mut library = AdminLibrary::load();
+        for game in cx.global_mut::<data::GameLibrary>().games.iter_mut() {
+            if self.selected.contains(&game.id) {
+                game.proton_version = proton.clone();
+                library.upsert(game);
+            }
+        }
+        library.save();
+        cx.refresh_windows();
+        cx.notify();
+    }
+
+    fn cover(&self, game: &Game, _cx: &App) -> AnyElement {
+        let initials: String = game
+            .title
+            .split_whitespace()
+            .take(2)
+            .filter_map(|word| word.chars().next())
+            .collect();
+        match wolfshelf_core::images::cover_path_for(game) {
+            Some(path) => img(path)
+                .w(px(28.0))
+                .h(px(40.0))
+                .flex_shrink_0()
+                .rounded(px(4.0))
+                .object_fit(ObjectFit::Cover)
+                .into_any_element(),
+            None => div()
+                .w(px(28.0))
+                .h(px(40.0))
+                .flex_shrink_0()
+                .rounded(px(4.0))
+                .bg(game.poster)
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_xs()
+                .font_bold()
+                .text_color(hsla(0.0, 0.0, 1.0, 0.75))
+                .child(initials)
+                .into_any_element(),
+        }
+    }
+
     fn row(&self, game: &Game, cx: &mut Context<Self>) -> AnyElement {
-        let is_selected = self.selected.as_deref() == Some(game.id.as_str());
+        let is_selected = self.selected.contains(&game.id);
         let weak = cx.entity().downgrade();
         let id_menu = game.id.clone();
         let id_context = game.id.clone();
         let context_weak = cx.entity().downgrade();
+        let id_toggle = game.id.clone();
         let proton = if game.proton_version.trim().is_empty() {
             "UMU-Proton".to_string()
         } else {
@@ -159,6 +284,14 @@ impl GamesView {
             .cursor_pointer()
             .when(is_selected, |s| s.bg(cx.theme().secondary))
             .hover(|s| s.bg(cx.theme().secondary_hover))
+            .child(
+                Checkbox::new(SharedString::from(format!("admin-check-{}", game.id)))
+                    .checked(is_selected)
+                    .on_change(cx.listener(move |this, _: &bool, _, cx| {
+                        this.toggle(&id_toggle, cx);
+                    })),
+            )
+            .child(self.cover(game, cx))
             .child(
                 h_flex()
                     .flex_1()
@@ -219,6 +352,8 @@ impl Render for GamesView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let games = self.games(cx);
         let count = games.len();
+        let selected_count = self.selected.len();
+        let all_selected = count > 0 && games.iter().all(|g| self.selected.contains(&g.id));
 
         let mut list = v_flex().w_full().gap_1();
         if games.is_empty() {
@@ -233,6 +368,7 @@ impl Render for GamesView {
             }
         }
 
+        let all_ids: Vec<String> = games.iter().map(|g| g.id.clone()).collect();
         let header = h_flex()
             .w_full()
             .items_center()
@@ -241,10 +377,67 @@ impl Render for GamesView {
             .pb_1()
             .border_b_1()
             .border_color(cx.theme().border)
+            .child(
+                Checkbox::new("admin-check-all")
+                    .checked(all_selected)
+                    .on_change(cx.listener(move |this, checked: &bool, _, cx| {
+                        this.set_all(all_ids.clone(), *checked, cx);
+                    })),
+            )
+            .child(div().w(px(28.0)).flex_shrink_0())
             .child(self.header_cell(t!("admin.games.col_name").to_string(), None, cx))
             .child(self.header_cell(t!("admin.games.col_dir").to_string(), None, cx))
             .child(self.header_cell(t!("admin.games.col_proton").to_string(), Some(96.0), cx))
             .child(div().w(px(36.0)).flex_shrink_0());
+
+        let bulk_actions = if selected_count == 0 {
+            None
+        } else {
+            let refresh_ids = self.selected.iter().cloned().collect::<Vec<_>>();
+            let delete_ids = refresh_ids.clone();
+            Some(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(t!("admin.games.selected", count = selected_count).to_string()),
+                    )
+                    .child(
+                        Button::new("admin-bulk-refresh")
+                            .ghost()
+                            .label(t!("admin.games.refresh"))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.refresh(refresh_ids.clone(), window, cx);
+                            })),
+                    )
+                    .child(
+                        div()
+                            .w(px(140.0))
+                            .child(
+                                Select::new(&self.proton_choice)
+                                    .placeholder(t!("admin.games.proton_placeholder").to_string()),
+                            )
+                            .on_mouse_down(MouseButton::Left, |_, _, _| {}),
+                    )
+                    .child(
+                        Button::new("admin-bulk-proton")
+                            .ghost()
+                            .label(t!("admin.games.apply_proton"))
+                            .on_click(cx.listener(|this, _, _, cx| this.apply_proton(cx))),
+                    )
+                    .child(
+                        Button::new("admin-bulk-delete")
+                            .danger()
+                            .label(t!("admin.games.delete"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.delete(delete_ids.clone(), cx);
+                            })),
+                    ),
+            )
+        };
 
         let handle = window.window_handle();
         let focus = cx.focus_handle();
@@ -298,7 +491,6 @@ impl Render for GamesView {
                                             };
                                             let Some(dir) = paths.first() else { return };
                                             let dir = dir.to_string_lossy().to_string();
-                                            let dir = dir;
                                             let _ = cx.update_window(handle, |_, window, cx| {
                                                 crate::manage::batch_add::open(dir, window, cx);
                                             });
@@ -308,6 +500,7 @@ impl Render for GamesView {
                             ),
                     ),
             )
+            .children(bulk_actions)
             .child(
                 div()
                     .id("admin-games-scroll")

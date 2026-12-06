@@ -295,3 +295,8 @@ library.reloaded: "管理アプリから %{count} 件のゲームを再読み込
 library.reload_desc: "管理アプリが保存したゲームライブラリを読み直します"
 
 admin.games.menu: "その他の操作"
+
+admin.games.selected: "%{count} 件選択"
+admin.games.apply_proton: "Proton バージョンを適用"
+admin.games.proton_placeholder: "Proton バージョン"
+admin.games.refreshed: "%{count} 件のゲームを更新しました"

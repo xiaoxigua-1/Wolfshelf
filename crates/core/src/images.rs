@@ -11,6 +11,23 @@ pub fn covers_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("covers"))
 }
 
+/// Resolve a game's cover file: the stored path when it exists on disk,
+/// otherwise probe the cache directory by id (survives a cleared path).
+pub fn cover_path_for(game: &crate::data::Game) -> Option<PathBuf> {
+    if !game.cover_path.is_empty() && std::path::Path::new(&game.cover_path).exists() {
+        return Some(PathBuf::from(&game.cover_path));
+    }
+    cached_cover_for(&game.id).map(PathBuf::from)
+}
+
+/// Resolve a game's wide banner/hero file (stored path, else cache probe).
+pub fn banner_path_for(game: &crate::data::Game) -> Option<PathBuf> {
+    if !game.banner_path.is_empty() && std::path::Path::new(&game.banner_path).exists() {
+        return Some(PathBuf::from(&game.banner_path));
+    }
+    cached_banner_for(&game.id).map(PathBuf::from)
+}
+
 /// Resolve an existing cached cover for a game id by probing the known
 /// extensions. Used as a fallback when the stored `cover_path` is empty (e.g.
 /// a metadata refresh cleared it) but the file is still on disk.

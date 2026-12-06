@@ -52,19 +52,13 @@ impl LibraryView {
     /// Resolve a game's banner/hero file: the stored path when it exists,
     /// otherwise probe the cache by id (survives a cleared path).
     pub(super) fn banner_path_for(game: &Game) -> Option<std::path::PathBuf> {
-        if !game.banner_path.is_empty() && std::path::Path::new(&game.banner_path).exists() {
-            return Some(std::path::PathBuf::from(&game.banner_path));
-        }
-        crate::images::cached_banner_for(&game.id).map(std::path::PathBuf::from)
+        crate::images::banner_path_for(game)
     }
 
     /// Resolve a game's cover file: the stored path when it exists on disk,
     /// otherwise probe the cache directory by id (survives a cleared path).
     pub(super) fn cover_path_for(game: &Game) -> Option<std::path::PathBuf> {
-        if !game.cover_path.is_empty() && std::path::Path::new(&game.cover_path).exists() {
-            return Some(std::path::PathBuf::from(&game.cover_path));
-        }
-        crate::images::cached_cover_for(&game.id).map(std::path::PathBuf::from)
+        crate::images::cover_path_for(game)
     }
 
     /// Cover art at a fixed size: the cached image when available, otherwise a
