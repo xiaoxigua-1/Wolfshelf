@@ -2,22 +2,16 @@
 //! Mirrors vnite's RootLayout (docs/vnite-ui-design.md §2-4). Plugin nav removed.
 
 use crate::config::ConfigView;
-use crate::dialogs::add_game::AddGameView;
-use crate::dialogs::batch_add::BatchAddView;
 use crate::library::LibraryView;
 use crate::record::RecordView;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme, Disableable as _, Icon, Sizable as _, StyledExt, Theme, ThemeMode, WindowExt,
     button::{Button, ButtonVariants as _},
-    h_flex,
-    menu::DropdownMenu as _,
-    v_flex,
+    h_flex, v_flex,
 };
 use gpui_kit::{base::InteractiveElementExt as _, *};
 use rust_i18n::t;
-
-gpui_kit::actions!(wolfshelf, [AddSingleGame, AddBatchGames, ImportSteam]);
 
 /// Carries the target game id so any menu can request a deletion.
 #[derive(Clone, PartialEq, Debug, serde::Deserialize, gpui_kit::Action)]
@@ -46,9 +40,10 @@ pub fn confirm_delete_game(id: String, title: String, window: &mut Window, cx: &
             .ok_text(t!("common.delete"))
             .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
             .on_ok(move |_, _, cx| {
-                let pool = crate::db::client_pool(cx);
-                let _ = crate::runtime::block_on(crate::db::delete_game(&pool, &id));
-                crate::data::GameLibrary::remove(cx, &id);
+                let pool = wolfshelf_core::db::client_pool(cx);
+                let _ =
+                    wolfshelf_core::runtime::block_on(wolfshelf_core::db::delete_game(&pool, &id));
+                wolfshelf_core::data::GameLibrary::remove(cx, &id);
                 true
             })
     });
@@ -58,7 +53,7 @@ pub fn confirm_delete_game(id: String, title: String, window: &mut Window, cx: &
 /// in-memory entry. Uses the game's `source` (DLsite/etc.) and its id/name.
 pub fn refresh_game_metadata(id: String, window: &mut Window, cx: &mut App) {
     let Some(game) = cx
-        .global::<crate::data::GameLibrary>()
+        .global::<wolfshelf_core::data::GameLibrary>()
         .games
         .iter()
         .find(|g| g.id == id)
@@ -73,10 +68,10 @@ pub fn refresh_game_metadata(id: String, window: &mut Window, cx: &mut App) {
     };
     let query = game.id.clone();
     log::info!("refreshing metadata for {} ({source})", game.id);
-    let settings = crate::settings::AdminSettings::load();
-    let client_settings = crate::settings::Settings::load();
+    let settings = wolfshelf_core::settings::AdminSettings::load();
+    let client_settings = wolfshelf_core::settings::Settings::load();
     let token = Some(settings.bangumi_token.clone()).filter(|t| !t.is_empty());
-    let locale = crate::scraper::dlsite::Locale::from_language(&client_settings.language);
+    let locale = wolfshelf_core::scraper::dlsite::Locale::from_language(&client_settings.language);
     let handle = window.window_handle();
     // Start from the existing entry so refresh only replaces metadata fields and
     // keeps user-owned state (playtime, score, status, dir, cover).
@@ -85,8 +80,8 @@ pub fn refresh_game_metadata(id: String, window: &mut Window, cx: &mut App) {
     cx.spawn(async move |cx| {
         let updated = cx
             .background_spawn(async move {
-                crate::runtime::block_on(async {
-                    let meta = match crate::scraper::fetch_metadata(
+                wolfshelf_core::runtime::block_on(async {
+                    let meta = match wolfshelf_core::scraper::fetch_metadata(
                         &source,
                         &query,
                         token.clone(),
@@ -103,7 +98,8 @@ pub fn refresh_game_metadata(id: String, window: &mut Window, cx: &mut App) {
                     game.original_name = meta.original_name.clone();
                     game.developer = meta.developers.first().cloned().unwrap_or_default();
                     game.release_date = meta.release_date.clone();
-                    game.description = crate::scraper::common::strip_html(&meta.description);
+                    game.description =
+                        wolfshelf_core::scraper::common::strip_html(&meta.description);
                     if !meta.tags.is_empty() {
                         game.tags = meta.tags.iter().take(16).cloned().collect();
                     }
@@ -111,10 +107,15 @@ pub fn refresh_game_metadata(id: String, window: &mut Window, cx: &mut App) {
                     let cover_missing = game.cover_path.is_empty()
                         || !std::path::Path::new(&game.cover_path).exists();
                     if cover_missing
-                        && let Ok(url) =
-                            crate::scraper::fetch_cover(&source, &game.id, token.clone(), locale)
-                                .await
-                        && let Some(path) = crate::images::download_cover(&url, &game.id).await
+                        && let Ok(url) = wolfshelf_core::scraper::fetch_cover(
+                            &source,
+                            &game.id,
+                            token.clone(),
+                            locale,
+                        )
+                        .await
+                        && let Some(path) =
+                            wolfshelf_core::images::download_cover(&url, &game.id).await
                     {
                         game.cover_path = path;
                     }
@@ -123,8 +124,10 @@ pub fn refresh_game_metadata(id: String, window: &mut Window, cx: &mut App) {
                         || !std::path::Path::new(&game.banner_path).exists();
                     if banner_missing
                         && let Ok(url) =
-                            crate::scraper::fetch_banner(&source, &game.id, token, locale).await
-                        && let Some(path) = crate::images::download_banner(&url, &game.id).await
+                            wolfshelf_core::scraper::fetch_banner(&source, &game.id, token, locale)
+                                .await
+                        && let Some(path) =
+                            wolfshelf_core::images::download_banner(&url, &game.id).await
                     {
                         game.banner_path = path;
                     }
@@ -138,7 +141,7 @@ pub fn refresh_game_metadata(id: String, window: &mut Window, cx: &mut App) {
             Ok(game) => {
                 let title = game.title.clone();
                 let id = game.id.clone();
-                let store = cx.global_mut::<crate::data::GameLibrary>();
+                let store = cx.global_mut::<wolfshelf_core::data::GameLibrary>();
                 if let Some(existing) = store.games.iter_mut().find(|g| g.id == id) {
                     *existing = game;
                 }
@@ -255,36 +258,6 @@ impl WolfshelfApp {
     }
 
     fn render_sidebar(&self, cx: &mut Context<Self>) -> Div {
-        // vnite Sidebar add-game DropdownMenu: nested submenus
-        // Add game → single / batch, Import from third party → Steam.
-        let focus = self.focus_handle.clone();
-        let add_menu = Button::new("add-game")
-            .ghost()
-            .icon(IconName::Plus)
-            .tooltip(t!("add.title"))
-            .dropdown_menu_with_anchor(gpui_kit::Anchor::RightCenter, move |menu, window, cx| {
-                menu.action_context(focus.clone())
-                    .submenu(t!("add.title"), window, cx, |menu, _, _| {
-                        menu.menu_with_icon(
-                            t!("add.single"),
-                            Icon::new(IconName::Plus),
-                            Box::new(AddSingleGame),
-                        )
-                        .menu_with_icon(
-                            t!("add.batch"),
-                            Icon::new(IconName::FolderOpen),
-                            Box::new(AddBatchGames),
-                        )
-                    })
-                    .submenu(t!("add.import"), window, cx, |menu, _, _| {
-                        menu.menu_with_icon(
-                            "Steam",
-                            Icon::new(IconName::Gamepad2),
-                            Box::new(ImportSteam),
-                        )
-                    })
-            });
-
         v_flex()
             .w(px(56.0))
             .h_full()
@@ -326,19 +299,13 @@ impl WolfshelfApp {
                         cx,
                     )),
             )
-            .child(
-                v_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(add_menu)
-                    .child(self.nav_button(
-                        "nav-config",
-                        IconName::Settings,
-                        Page::Config,
-                        t!("nav.settings"),
-                        cx,
-                    )),
-            )
+            .child(v_flex().gap_2().items_center().child(self.nav_button(
+                "nav-config",
+                IconName::Settings,
+                Page::Config,
+                t!("nav.settings"),
+                cx,
+            )))
     }
 
     fn render_titlebar(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -557,61 +524,13 @@ impl Render for WolfshelfApp {
         div()
             .id("wolfshelf-root")
             .track_focus(&self.focus_handle)
-            .on_action(cx.listener(|_, _: &AddSingleGame, window, cx| {
-                let view = cx.new(|cx| AddGameView::new(window, cx));
-                window.open_dialog(cx, move |dialog, window, _| {
-                    // ~45vw like vnite's search step, clamped for small/large windows.
-                    let width = (window.viewport_size().width * 0.45)
-                        .max(px(480.0))
-                        .min(px(680.0));
-                    dialog
-                        .title(t!("add.title"))
-                        .width(width)
-                        .child(view.clone())
-                });
-            }))
-            .on_action(cx.listener(|_, _: &AddBatchGames, window, cx| {
-                // vnite flow: native folder picker first, then the batch
-                // dialog opens with the chosen folder already scanned.
-                let receiver = cx.prompt_for_paths(PathPromptOptions {
-                    files: false,
-                    directories: true,
-                    multiple: false,
-                    prompt: Some(t!("library.choose_folder").into()),
-                });
-                let handle = window.window_handle();
-                cx.spawn(async move |_, cx| {
-                    let Ok(Ok(Some(paths))) = receiver.await else {
-                        return; // cancelled or picker error
-                    };
-                    let Some(dir) = paths.first() else { return };
-                    let dir = dir.to_string_lossy().to_string();
-                    let _ = cx.update_window(handle, |_, window, cx| {
-                        let view = cx.new(|cx| BatchAddView::new(dir.clone(), window, cx));
-                        window.open_dialog(cx, move |dialog, window, _| {
-                            // vnite uses 70vw × 70vh; clamp for small/large windows.
-                            let width = (window.viewport_size().width * 0.72)
-                                .max(px(640.0))
-                                .min(px(1000.0));
-                            dialog
-                                .title(t!("add.batch"))
-                                .width(width)
-                                .child(view.clone())
-                        });
-                    });
-                })
-                .detach();
-            }))
-            .on_action(cx.listener(|_, _: &ImportSteam, window, cx| {
-                window.push_notification(t!("app.steam_not_ready"), cx);
-            }))
             .on_action(cx.listener(|_, action: &RefreshGame, window, cx| {
                 refresh_game_metadata(action.id.clone(), window, cx);
             }))
             .on_action(cx.listener(|_, action: &DeleteGame, window, cx| {
                 let id = action.id.clone();
                 let title = cx
-                    .global::<crate::data::GameLibrary>()
+                    .global::<wolfshelf_core::data::GameLibrary>()
                     .games
                     .iter()
                     .find(|g| g.id == id)

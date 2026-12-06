@@ -217,8 +217,6 @@ impl BatchAddView {
         let client_settings = crate::settings::Settings::load();
         let token = Some(settings.bangumi_token.clone()).filter(|t| !t.is_empty());
         let locale = crate::scraper::dlsite::Locale::from_language(&client_settings.language);
-        let pool = crate::db::pool(cx);
-
         self.rows[ix].status = RowStatus::Loading;
         cx.notify();
         log::info!("adding batch row {ix}: id={game_id} source={source} query={query}");
@@ -262,7 +260,6 @@ impl BatchAddView {
                                 {
                                     game.banner_path = path;
                                 }
-                                let _ = crate::db::upsert_game(&pool, &game).await;
                                 Ok(game)
                             }
                             Ok(None) => {
@@ -270,7 +267,6 @@ impl BatchAddView {
                                 let mut game = data::local_game(game_id, name);
                                 game.dir_path = dir_path;
                                 game.exe_path = exe_path.clone();
-                                let _ = crate::db::upsert_game(&pool, &game).await;
                                 Ok(game)
                             }
                             Err(err) => Err(err.to_string()),
@@ -281,6 +277,11 @@ impl BatchAddView {
             let _ = this.update(cx, |this, cx| {
                 let status = match outcome {
                     Ok(game) => {
+                        {
+                            let mut library = wolfshelf_core::admin_store::AdminLibrary::load();
+                            library.upsert(&game);
+                            library.save();
+                        }
                         if GameLibrary::add(cx, game) {
                             RowStatus::Success
                         } else {
@@ -627,4 +628,18 @@ impl Render for BatchAddView {
                     ),
             )
     }
+}
+
+/// Open the batch add dialog for a scanned folder.
+pub fn open(dir: String, window: &mut Window, cx: &mut App) {
+    let view = cx.new(|cx| BatchAddView::new(dir, window, cx));
+    window.open_dialog(cx, move |dialog, window, _| {
+        let width = (window.viewport_size().width * 0.72)
+            .max(px(640.0))
+            .min(px(1000.0));
+        dialog
+            .title(t!("add.batch"))
+            .width(width)
+            .child(view.clone())
+    });
 }

@@ -10,27 +10,6 @@ use gpui_kit::component::{
 use rust_i18n::t;
 
 impl LibraryView {
-    pub(super) fn section_header(
-        &self,
-        label: impl Into<SharedString>,
-        count: usize,
-        cx: &App,
-    ) -> Div {
-        let label: SharedString = label.into();
-        h_flex()
-            .items_center()
-            .gap_3()
-            .child(div().text_sm().font_semibold().child(label))
-            .child(wolfshelf_ui::count_label(count, cx))
-            .child(
-                div()
-                    .flex_1()
-                    .border_t_1()
-                    .border_dashed()
-                    .border_color(cx.theme().border),
-            )
-    }
-
     /// Capitalize only the first character, leaving the rest untouched.
     fn capitalize_first(value: &str) -> String {
         let mut chars = value.chars();
@@ -300,15 +279,9 @@ impl LibraryView {
                     .ghost()
                     .label(t!("metadata.refresh"))
                     .disabled(count == 0)
-                    .on_click(move |_, window, cx| {
+                    .on_click(move |_, _, cx| {
                         if let Some(view) = weak_refresh.upgrade() {
-                            let ids: Vec<String> = {
-                                let view = view.read(cx);
-                                view.selection.iter().cloned().collect()
-                            };
-                            for id in ids {
-                                crate::app::refresh_game_metadata(id, window, cx);
-                            }
+                            view.update(cx, |view, cx| view.select_all_visible(cx));
                         }
                     }),
             )

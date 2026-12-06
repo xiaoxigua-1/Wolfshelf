@@ -251,7 +251,6 @@ impl AddGameView {
         let client_settings = crate::settings::Settings::load();
         let token = Some(settings.bangumi_token.clone()).filter(|t| !t.is_empty());
         let locale = crate::scraper::dlsite::Locale::from_language(&client_settings.language);
-        let pool = crate::db::pool(cx);
         let handle = window.window_handle();
         log::info!("adding game {game_id} from {source}");
         // Fetch cover + wide banner in the background, then add and persist.
@@ -287,12 +286,10 @@ impl AddGameView {
                 game.cover_path = cover;
                 game.banner_path = banner;
                 let name = game.title.clone();
-                let to_store = game.clone();
-                let pool = pool.clone();
-                cx.background_spawn(async move {
-                    let _ = crate::runtime::block_on(crate::db::upsert_game(&pool, &to_store));
-                })
-                .detach();
+                // Persist to the library TOML this app owns.
+                let mut library = wolfshelf_core::admin_store::AdminLibrary::load();
+                library.upsert(&game);
+                library.save();
                 if GameLibrary::add(cx, game) {
                     window.push_notification(t!("notification.added", name = name).to_string(), cx);
                 } else {
@@ -675,4 +672,18 @@ impl Render for AddGameView {
             .child(content)
             .child(self.footer(cx))
     }
+}
+
+/// Open the add-game dialog.
+pub fn open(window: &mut Window, cx: &mut App) {
+    let view = cx.new(|cx| AddGameView::new(window, cx));
+    window.open_dialog(cx, move |dialog, window, _| {
+        let width = (window.viewport_size().width * 0.45)
+            .max(px(480.0))
+            .min(px(680.0));
+        dialog
+            .title(t!("add.title"))
+            .width(width)
+            .child(view.clone())
+    });
 }

@@ -2,7 +2,8 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    ActiveTheme, Icon, Sizable, StyledExt, button::{Button, ButtonVariants as _},
+    ActiveTheme, Icon, Sizable, StyledExt,
+    button::{Button, ButtonVariants as _},
     dialog::{DialogAction, DialogClose, DialogFooter},
     h_flex, v_flex,
 };
@@ -63,10 +64,7 @@ pub fn site_row(name: impl Into<SharedString>) -> Stateful<Div> {
 }
 
 /// Standard Cancel / primary action footer shared by all dialogs.
-pub fn dialog_footer(
-    save_id: &'static str,
-    save_label: impl Into<SharedString>,
-) -> DialogFooter {
+pub fn dialog_footer(save_id: &'static str, save_label: impl Into<SharedString>) -> DialogFooter {
     DialogFooter::new()
         .child(DialogClose::new().trigger(|button| button.label(t!("common.cancel"))))
         .child(DialogAction::new().child(Button::new(save_id).primary().label(save_label)))

@@ -1,23 +1,14 @@
-mod app;
-mod config;
-mod dialogs;
-mod library;
-mod record;
-
-// Shared core modules live in the `wolfshelf-core` crate; keep the existing
-// `crate::data`-style paths working while the GUI binary is split up.
-use wolfshelf_core::{data, db, exe, images, runtime, scanner, scraper, settings, theme, wolf};
+//! Wolfshelf browse app entry point.
 
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
-
-rust_i18n::i18n!("../core/locales", fallback = "en");
+use wolfshelf_client::shell;
+use wolfshelf_core::{data, db, runtime, settings, theme};
+use wolfshelf_ui as _;
 
 gpui_kit::actions!(wolfshelf, [Quit]);
 
 fn main() {
-    // RUST_LOG overrides this default; debug is on for our crate by default so
-    // the library/Wolf flows are debuggable out of the box.
     env_logger::Builder::from_env(
         env_logger::Env::default().default_filter_or("info,wolfshelf=debug"),
     )
@@ -32,29 +23,15 @@ fn main() {
 
             let settings = settings::Settings::load();
             rust_i18n::set_locale(settings::Settings::locale_code(&settings.language));
-
-            // Disable all UI animations when the user turned them off; GPUI
-            // animations (with_animation) automatically respect reduce_motion.
             cx.set_reduce_motion(!settings.animations_enabled);
 
-            // The browse app reads game definitions from the admin database
-            // (opened read-only) and owns play history, play state and
-            // collections in its own client database.
-            let admin_pool = match runtime::block_on(db::open_readonly()) {
-                Ok(pool) => pool,
-                Err(err) => {
-                    log::error!("failed to open admin database: {err}");
-                    panic!("failed to open admin database: {err}");
-                }
-            };
-            let client_pool = match runtime::block_on(db::open_client()) {
-                Ok(pool) => pool,
-                Err(err) => {
-                    log::error!("failed to open client database: {err}");
-                    panic!("failed to open client database: {err}");
-                }
-            };
-            let mut games = runtime::block_on(db::load_games(&admin_pool)).unwrap_or_default();
+            // Game definitions come from the admin app's library TOML
+            // (read-only here); play history, play state and collections live
+            // in this app's client database.
+            let client_pool = runtime::block_on(db::open_client())
+                .unwrap_or_else(|err| panic!("failed to open client database: {err}"));
+
+            let mut games = wolfshelf_core::admin_store::AdminLibrary::load().games();
             let play_states =
                 runtime::block_on(db::load_play_states(&client_pool)).unwrap_or_default();
             for game in games.iter_mut() {
@@ -87,13 +64,7 @@ fn main() {
             {
                 membership.entry(game_id).or_default().insert(collection_id);
             }
-            cx.set_global(db::Database(admin_pool));
             cx.set_global(db::ClientDatabase(client_pool));
-            log::debug!(
-                "loaded library: {} games, {} collections",
-                games.len(),
-                collections.len()
-            );
             cx.set_global(data::GameLibrary {
                 games,
                 collections,
@@ -115,23 +86,8 @@ fn main() {
                 ..Default::default()
             };
             gpui_kit::open_window(options, cx, |window, cx| {
-                cx.new(|cx| app::WolfshelfApp::new(window, cx))
+                cx.new(|cx| shell::WolfshelfApp::new(window, cx))
             })
             .expect("failed to open window");
         });
-}
-
-#[cfg(test)]
-mod locale_tests {
-    #[test]
-    fn locale_files_are_loaded() {
-        rust_i18n::set_locale("zh-TW");
-        assert_eq!(rust_i18n::t!("nav.library"), "遊戲庫");
-        rust_i18n::set_locale("zh-CN");
-        assert_eq!(rust_i18n::t!("nav.library"), "游戏库");
-        rust_i18n::set_locale("ja");
-        assert_eq!(rust_i18n::t!("nav.library"), "ライブラリ");
-        rust_i18n::set_locale("en");
-        assert_eq!(rust_i18n::t!("nav.library"), "Library");
-    }
 }

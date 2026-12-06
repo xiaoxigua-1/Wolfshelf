@@ -110,9 +110,10 @@ pub async fn open_client() -> Result<SqlitePool, sqlx::Error> {
 pub async fn load_play_states(
     pool: &SqlitePool,
 ) -> Result<std::collections::HashMap<String, GamePlayState>, sqlx::Error> {
-    let rows = sqlx::query("SELECT game_id, playtime_secs, last_played, status FROM game_play_state")
-        .fetch_all(pool)
-        .await?;
+    let rows =
+        sqlx::query("SELECT game_id, playtime_secs, last_played, status FROM game_play_state")
+            .fetch_all(pool)
+            .await?;
     Ok(rows
         .iter()
         .map(|row| {
@@ -134,10 +135,7 @@ pub async fn save_play_state(
     game_id: &str,
     state: &GamePlayState,
 ) -> Result<(), sqlx::Error> {
-    let status = state
-        .status
-        .unwrap_or(PlayStatus::Unplayed)
-        .to_string();
+    let status = state.status.unwrap_or(PlayStatus::Unplayed).to_string();
     sqlx::query(
         "INSERT INTO game_play_state (game_id, playtime_secs, last_played, status)
          VALUES (?1, ?2, ?3, ?4)

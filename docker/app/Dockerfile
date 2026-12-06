@@ -40,7 +40,7 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
-RUN cargo build --release --locked -p wolfshelf
+RUN cargo build --release --locked -p wolfshelf-client -p wolfshelf-admin
 
 #################################
 # Runtime stage
@@ -126,6 +126,7 @@ COPY docker/app/overlay /
 
 # The GPUI app binary produced by the build stage.
 COPY --from=builder /src/target/release/wolfshelf /usr/local/bin/wolfshelf
+COPY --from=builder /src/target/release/wolfshelf-admin /usr/local/bin/wolfshelf-admin
 
 # Default working directory is the 'retro' user's home.
 WORKDIR ${HOME}

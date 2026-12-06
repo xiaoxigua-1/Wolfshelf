@@ -281,6 +281,11 @@ fn is_lifecycle_event(event: &str) -> bool {
     )
 }
 
+/// Public client builder for the management GUI.
+pub fn admin_client(settings: &AdminSettings) -> Result<Client, WolfError> {
+    build_client(settings)
+}
+
 /// Build a Wolf client from the configured transport.
 fn build_client(settings: &AdminSettings) -> Result<Client, WolfError> {
     let mut builder = ClientBuilder::new(api_base(settings));

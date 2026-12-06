@@ -30,7 +30,6 @@ mod dialogs;
 mod helpers;
 mod list;
 
-
 #[derive(Clone, Copy, PartialEq, Eq, strum::Display, strum::IntoStaticStr)]
 pub enum SortBy {
     Name,

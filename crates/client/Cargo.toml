@@ -1,0 +1,22 @@
+[package]
+name = "wolfshelf-client"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "wolfshelf"
+path = "src/main.rs"
+
+[dependencies]
+wolfshelf-core = { path = "../core" }
+wolfshelf-ui = { path = "../ui" }
+gpui-kit = "0.11.0"
+rust-i18n = "4"
+chrono = "0.4"
+serde = { version = "1", features = ["derive"] }
+strum = { version = "0.28", features = ["derive"] }
+jiff = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio"] }
+log = "0.4"
+env_logger = "0.11"
