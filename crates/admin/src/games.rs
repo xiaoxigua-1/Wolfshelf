@@ -390,54 +390,47 @@ impl Render for GamesView {
             .child(self.header_cell(t!("admin.games.col_proton").to_string(), Some(96.0), cx))
             .child(div().w(px(36.0)).flex_shrink_0());
 
-        let bulk_actions = if selected_count == 0 {
-            None
-        } else {
-            let refresh_ids = self.selected.iter().cloned().collect::<Vec<_>>();
-            let delete_ids = refresh_ids.clone();
-            Some(
-                h_flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(t!("admin.games.selected", count = selected_count).to_string()),
-                    )
-                    .child(
-                        Button::new("admin-bulk-refresh")
-                            .ghost()
-                            .label(t!("admin.games.refresh"))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.refresh(refresh_ids.clone(), window, cx);
-                            })),
-                    )
-                    .child(
-                        div()
-                            .w(px(140.0))
-                            .child(
-                                Select::new(&self.proton_choice)
-                                    .placeholder(t!("admin.games.proton_placeholder").to_string()),
-                            )
-                            .on_mouse_down(MouseButton::Left, |_, _, _| {}),
-                    )
-                    .child(
-                        Button::new("admin-bulk-proton")
-                            .ghost()
-                            .label(t!("admin.games.apply_proton"))
-                            .on_click(cx.listener(|this, _, _, cx| this.apply_proton(cx))),
-                    )
-                    .child(
-                        Button::new("admin-bulk-delete")
-                            .danger()
-                            .label(t!("admin.games.delete"))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.delete(delete_ids.clone(), cx);
-                            })),
+        let refresh_ids = self.selected.iter().cloned().collect::<Vec<_>>();
+        let delete_ids = refresh_ids.clone();
+        let bulk_actions = (selected_count > 0).then(|| {
+            h_flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(t!("admin.games.selected", count = selected_count).to_string()),
+                )
+                .child(
+                    Button::new("admin-bulk-refresh")
+                        .ghost()
+                        .label(t!("admin.games.refresh"))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.refresh(refresh_ids.clone(), window, cx);
+                        })),
+                )
+                .child(
+                    div().w(px(140.0)).child(
+                        Select::new(&self.proton_choice)
+                            .placeholder(t!("admin.games.proton_placeholder").to_string()),
                     ),
-            )
-        };
+                )
+                .child(
+                    Button::new("admin-bulk-proton")
+                        .ghost()
+                        .label(t!("admin.games.apply_proton"))
+                        .on_click(cx.listener(|this, _, _, cx| this.apply_proton(cx))),
+                )
+                .child(
+                    Button::new("admin-bulk-delete")
+                        .danger()
+                        .label(t!("admin.games.delete"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.delete(delete_ids.clone(), cx);
+                        })),
+                )
+        });
 
         let handle = window.window_handle();
         let focus = cx.focus_handle();
@@ -452,10 +445,19 @@ impl Render for GamesView {
                     .justify_between()
                     .child(
                         h_flex()
+                            .flex_1()
+                            .min_w_0()
                             .items_center()
                             .gap_2()
-                            .child(div().text_xl().font_bold().child(t!("admin.games.title")))
-                            .child(wolfshelf_ui::count_label(count, cx)),
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_xl()
+                                    .font_bold()
+                                    .child(t!("admin.games.title")),
+                            )
+                            .child(wolfshelf_ui::count_label(count, cx))
+                            .children(bulk_actions),
                     )
                     .child(
                         h_flex()
@@ -500,7 +502,6 @@ impl Render for GamesView {
                             ),
                     ),
             )
-            .children(bulk_actions)
             .child(
                 div()
                     .id("admin-games-scroll")
