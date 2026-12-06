@@ -302,3 +302,5 @@ admin.games.proton_placeholder: "Proton version"
 admin.games.refreshed: "Refreshed %{count} games"
 
 config.admin_language_desc: "Interface language and the language used when fetching game metadata"
+
+config.client_language_desc: "Interface language of this app only (metadata language is set in the admin app)"

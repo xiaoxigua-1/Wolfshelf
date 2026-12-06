@@ -2,10 +2,9 @@
 
 use gpui_kit::component::{
     ActiveTheme, IndexPath, StyledExt, Theme, ThemeMode,
-    button::{Button, ButtonVariants as _},
     group_box::GroupBox,
     h_flex,
-    input::{Input, InputState, Textarea, TextareaState},
+    input::{Textarea, TextareaState},
     select::{Select, SelectEvent, SelectState},
     switch::Switch,
     tab::{Tab, TabBar},
@@ -22,11 +21,6 @@ pub struct ConfigView {
     pub animations_enabled: bool,
     pub chart_interactions_enabled: bool,
     settings: crate::settings::Settings,
-    admin: crate::settings::AdminSettings,
-    bangumi_token: Entity<InputState>,
-    wolf_api_url: Entity<InputState>,
-    wolf_socket: Entity<InputState>,
-    wolf_image: Entity<InputState>,
     language: Entity<SelectState<Vec<String>>>,
     theme_css: Entity<TextareaState>,
     scroll: ScrollHandle,
@@ -36,12 +30,6 @@ pub struct ConfigView {
 impl ConfigView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = crate::settings::Settings::load();
-        let admin = crate::settings::AdminSettings::load();
-        let bangumi_token = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(t!("config.bangumi_placeholder"))
-                .default_value(admin.bangumi_token.clone())
-        });
         let languages = vec![
             "English".to_string(),
             "繁體中文".to_string(),
@@ -73,21 +61,6 @@ impl ConfigView {
                 ":root {\n  --primary: hsl(223 42% 57%);\n  --radius: 0.625rem;\n}\n\n.dark {\n  --primary: hsl(223 45% 44%);\n}\n",
             )
         });
-        let wolf_api_url = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("http://127.0.0.1:47989")
-                .default_value(admin.wolf_api_url.clone())
-        });
-        let wolf_socket = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(t!("config.wolf_socket_placeholder"))
-                .default_value(admin.wolf_socket.clone())
-        });
-        let wolf_image = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(t!("config.wolf_image_placeholder"))
-                .default_value(admin.wolf_image.clone())
-        });
         Self {
             tab: 0,
             dark_mode: settings.dark_mode,
@@ -96,11 +69,6 @@ impl ConfigView {
             animations_enabled: settings.animations_enabled,
             chart_interactions_enabled: settings.chart_interactions_enabled,
             settings,
-            admin,
-            bangumi_token,
-            wolf_api_url,
-            wolf_socket,
-            wolf_image,
             language,
             theme_css,
             scroll: ScrollHandle::new(),
@@ -122,11 +90,6 @@ impl ConfigView {
             .cloned()
             .unwrap_or_else(|| "English".to_string());
         self.settings.save();
-        self.admin.bangumi_token = self.bangumi_token.read(cx).value().trim().to_string();
-        self.admin.wolf_api_url = self.wolf_api_url.read(cx).value().trim().to_string();
-        self.admin.wolf_socket = self.wolf_socket.read(cx).value().trim().to_string();
-        self.admin.wolf_image = self.wolf_image.read(cx).value().trim().to_string();
-        self.admin.save();
     }
 
     fn row(
@@ -179,8 +142,6 @@ impl Render for ConfigView {
             .child(Tab::new().label(t!("config.tab.appearance")))
             .child(Tab::new().label(t!("config.tab.theme")))
             .child(Tab::new().label(t!("config.tab.hotkeys")))
-            .child(Tab::new().label(t!("config.tab.wolf")))
-            .child(Tab::new().label(t!("config.tab.scrapers")))
             .child(Tab::new().label(t!("config.tab.about")))
             .on_click(cx.listener(|this, ix: &usize, _, cx| {
                 this.tab = *ix;
@@ -195,7 +156,7 @@ impl Render for ConfigView {
                         .title(t!("config.tab.appearance"))
                         .child(self.row(
                             t!("config.language"),
-                            t!("config.language_desc"),
+                            t!("config.client_language_desc"),
                             div().w(px(200.0)).child(Select::new(&self.language)),
                             cx,
                         ))
@@ -326,82 +287,6 @@ impl Render for ConfigView {
                 )
                 .into_any_element(),
             3 => v_flex()
-                .gap_5()
-                .child(
-                    GroupBox::new()
-                        .title(t!("config.tab.wolf"))
-                        .child(
-                            self.row(
-                                t!("config.wolf_socket"),
-                                t!("config.wolf_socket_desc"),
-                                div()
-                                    .w(px(300.0))
-                                    .child(Input::new(&self.wolf_socket).cleanable(true)),
-                                cx,
-                            ),
-                        )
-                        .child(
-                            self.row(
-                                t!("config.wolf_api"),
-                                t!("config.wolf_api_desc"),
-                                div()
-                                    .w(px(300.0))
-                                    .child(Input::new(&self.wolf_api_url).cleanable(true)),
-                                cx,
-                            ),
-                        )
-                        .child(
-                            self.row(
-                                t!("config.wolf_image"),
-                                t!("config.wolf_image_desc"),
-                                div()
-                                    .w(px(300.0))
-                                    .child(Input::new(&self.wolf_image).cleanable(true)),
-                                cx,
-                            ),
-                        )
-                        .child(
-                            h_flex().justify_end().pt_2().child(
-                                Button::new("save-wolf")
-                                    .primary()
-                                    .label(t!("common.save"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.persist(cx);
-                                        cx.notify();
-                                    })),
-                            ),
-                        ),
-                )
-                .into_any_element(),
-            4 => v_flex()
-                .gap_5()
-                .child(
-                    GroupBox::new()
-                        .title(t!("config.bangumi"))
-                        .child(
-                            self.row(
-                                t!("config.bangumi_token"),
-                                t!("config.bangumi_token_desc"),
-                                div()
-                                    .w(px(280.0))
-                                    .child(Input::new(&self.bangumi_token).cleanable(true)),
-                                cx,
-                            ),
-                        )
-                        .child(
-                            h_flex().justify_end().pt_2().child(
-                                Button::new("save-token")
-                                    .primary()
-                                    .label(t!("common.save"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.persist(cx);
-                                        cx.notify();
-                                    })),
-                            ),
-                        ),
-                )
-                .into_any_element(),
-            _ => v_flex()
                 .items_center()
                 .gap_2()
                 .py_10()
@@ -420,6 +305,7 @@ impl Render for ConfigView {
                         .child(t!("config.about_tagline")),
                 )
                 .into_any_element(),
+            _ => div().into_any_element(),
         };
 
         div()

@@ -302,3 +302,5 @@ admin.games.proton_placeholder: "Proton バージョン"
 admin.games.refreshed: "%{count} 件のゲームを更新しました"
 
 config.admin_language_desc: "表示言語。ゲームのメタデータ取得にもこの言語を使います"
+
+config.client_language_desc: "このアプリの表示言語のみ（メタデータの言語は管理アプリで設定します）"

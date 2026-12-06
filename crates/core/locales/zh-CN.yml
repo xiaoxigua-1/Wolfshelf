@@ -302,3 +302,5 @@ admin.games.proton_placeholder: "Proton 版本"
 admin.games.refreshed: "已更新 %{count} 个游戏"
 
 config.admin_language_desc: "界面语言，同时决定抓取游戏元数据的语言"
+
+config.client_language_desc: "只影响本应用的界面语言（元数据语言请在管理端设置）"
