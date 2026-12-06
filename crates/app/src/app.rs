@@ -519,26 +519,6 @@ impl WolfshelfApp {
     }
 }
 
-pub(crate) fn menu_item(
-    id: impl Into<ElementId>,
-    label: impl Into<SharedString>,
-    cx: &App,
-    on_click: impl Fn(&mut Window, &mut App) + 'static,
-) -> Stateful<Div> {
-    let label: SharedString = label.into();
-    let hover_bg = cx.theme().secondary;
-    div()
-        .id(id)
-        .px_2()
-        .py_1p5()
-        .rounded(px(6.0))
-        .text_sm()
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover_bg))
-        .child(label)
-        .on_click(move |_, window, cx| on_click(window, cx))
-}
-
 fn window_button(
     id: &'static str,
     icon: IconName,

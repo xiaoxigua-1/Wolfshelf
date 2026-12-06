@@ -21,7 +21,7 @@ impl LibraryView {
             .items_center()
             .gap_3()
             .child(div().text_sm().font_semibold().child(label))
-            .child(components::count_label(count, cx))
+            .child(wolfshelf_ui::count_label(count, cx))
             .child(
                 div()
                     .flex_1()
@@ -363,7 +363,7 @@ impl LibraryView {
                     .font_semibold()
                     .child(Self::capitalize_first(&label)),
             )
-            .child(components::count_label(count, cx));
+            .child(wolfshelf_ui::count_label(count, cx));
 
         let toggle = collapsible.then(|| {
             div()

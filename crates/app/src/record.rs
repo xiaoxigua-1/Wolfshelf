@@ -409,7 +409,7 @@ impl Render for RecordView {
                 played.sort_by(|a, b| b.playtime_hours.total_cmp(&a.playtime_hours));
                 let max = played.first().map(|g| g.playtime_hours).unwrap_or(1.0);
                 let most_played: AnyElement = if played.is_empty() {
-                    crate::library::empty_state(
+                    wolfshelf_ui::empty_state(
                         IconName::Clock,
                         t!("record.empty_title"),
                         t!("record.empty_desc"),
@@ -509,7 +509,7 @@ impl Render for RecordView {
             // Time-based reports from recorded play sessions.
             1 | 2 | 3 => {
                 if !self.loaded {
-                    crate::library::empty_state(
+                    wolfshelf_ui::empty_state(
                         IconName::ChartColumn,
                         t!("record.loading"),
                         t!("record.loading_desc"),
@@ -530,7 +530,7 @@ impl Render for RecordView {
                     )
                 }
             }
-            _ => crate::library::empty_state(
+            _ => wolfshelf_ui::empty_state(
                 IconName::Star,
                 t!("record.scores_empty"),
                 t!("record.scores_empty_desc"),

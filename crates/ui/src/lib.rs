@@ -1,0 +1,9 @@
+//! Shared UI building blocks used by both Wolfshelf GUIs.
+
+rust_i18n::i18n!("../core/locales", fallback = "en");
+
+mod format;
+mod widgets;
+
+pub use format::*;
+pub use widgets::*;

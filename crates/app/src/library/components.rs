@@ -1,7 +1,6 @@
 //! Small reusable UI pieces shared by the library list, wall and detail page.
 
 use super::*;
-use crate::app::menu_item;
 use crate::data::Game;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
@@ -9,13 +8,6 @@ use gpui_kit::component::{
     tooltip::Tooltip, v_flex,
 };
 use rust_i18n::t;
-
-pub(super) fn count_label(count: usize, cx: &App) -> Div {
-    div()
-        .text_xs()
-        .text_color(cx.theme().muted_foreground)
-        .child(format!("{count}"))
-}
 
 /// Popover used by the wall's collection headers to pick a sort mode.
 pub(super) fn sort_menu(
@@ -154,7 +146,7 @@ pub(super) fn collection_sort_row(
                 .font_semibold()
                 .child(name),
         )
-        .child(count_label(count, cx))
+        .child(wolfshelf_ui::count_label(count, cx))
         .on_drag(CollectionDrag(drag_id), move |_, _, _, cx| {
             if let Some(view) = weak.upgrade() {
                 view.update(cx, |view, cx| {

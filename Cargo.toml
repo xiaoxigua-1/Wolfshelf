@@ -1,4 +1,4 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/app", "crates/wolf-api"]
+members = ["crates/core", "crates/ui", "crates/app", "crates/wolf-api"]
 default-members = ["crates/app"]

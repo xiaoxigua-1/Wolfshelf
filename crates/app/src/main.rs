@@ -6,7 +6,7 @@ mod record;
 
 // Shared core modules live in the `wolfshelf-core` crate; keep the existing
 // `crate::data`-style paths working while the GUI binary is split up.
-use wolfshelf_core::{data, db, exe, images, runtime, scanner, scraper, settings, theme, util, wolf};
+use wolfshelf_core::{data, db, exe, images, runtime, scanner, scraper, settings, theme, wolf};
 
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;

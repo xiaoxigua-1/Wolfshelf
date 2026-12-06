@@ -8881,6 +8881,7 @@ dependencies = [
  "tokio",
  "wolf-api",
  "wolfshelf-core",
+ "wolfshelf-ui",
 ]
 
 [[package]]
@@ -8906,6 +8907,16 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "wolf-api",
+]
+
+[[package]]
+name = "wolfshelf-ui"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "gpui-kit",
+ "rust-i18n",
+ "wolfshelf-core",
 ]
 
 [[package]]

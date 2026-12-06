@@ -4,10 +4,8 @@ use super::*;
 use crate::data::{self, Game};
 use gpui_kit::component::{
     ActiveTheme, IndexPath,
-    button::Button,
     calendar::Date,
     date_picker::{DatePicker, DatePickerState},
-    dialog::{DialogAction, DialogClose, DialogFooter},
     group_box::GroupBox,
     h_flex,
     input::{Input, InputState, Textarea, TextareaState},
@@ -17,13 +15,6 @@ use gpui_kit::component::{
     v_flex,
 };
 use rust_i18n::t;
-
-/// Standard Cancel / primary Save footer shared by the library dialogs.
-fn dialog_footer(save_id: &'static str, save_label: impl Into<SharedString>) -> DialogFooter {
-    DialogFooter::new()
-        .child(DialogClose::new().trigger(|button| button.label(t!("common.cancel"))))
-        .child(DialogAction::new().child(Button::new(save_id).primary().label(save_label)))
-}
 
 impl LibraryView {
     pub(super) fn pick_path_into(
