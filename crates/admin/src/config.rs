@@ -56,10 +56,9 @@ impl AdminConfigView {
             "简体中文".to_string(),
             "日本語".to_string(),
         ];
-        let client_settings = Settings::load();
         let language_index = languages
             .iter()
-            .position(|l| *l == client_settings.language)
+            .position(|l| *l == admin.language)
             .unwrap_or(0);
         let language = cx.new(|cx| {
             SelectState::new(languages, Some(IndexPath::new(language_index)), window, cx)
@@ -69,10 +68,7 @@ impl AdminConfigView {
             &language,
             |this, _, event: &SelectEvent<Vec<String>>, cx| {
                 if let SelectEvent::Confirm(Some(value)) = event {
-                    // The language lives in the browse app's settings file.
-                    let mut settings = Settings::load();
-                    settings.language = value.clone();
-                    settings.save();
+                    // The admin language drives UI text and the scraper locale.
                     this.admin.language = value.clone();
                     this.admin.save();
                     rust_i18n::set_locale(Settings::locale_code(value));
@@ -96,6 +92,12 @@ impl AdminConfigView {
     }
 
     fn persist(&mut self, cx: &App) {
+        self.admin.language = self
+            .language
+            .read(cx)
+            .selected_value()
+            .cloned()
+            .unwrap_or_else(|| self.admin.language.clone());
         self.admin.bangumi_token = self.bangumi_token.read(cx).value().trim().to_string();
         self.admin.wolf_api_url = self.wolf_api_url.read(cx).value().trim().to_string();
         self.admin.wolf_socket = self.wolf_socket.read(cx).value().trim().to_string();
@@ -210,7 +212,7 @@ impl Render for AdminConfigView {
                         )
                         .child(self.row(
                             t!("config.language"),
-                            t!("config.language_desc"),
+                            t!("config.admin_language_desc"),
                             div().w(px(200.0)).child(Select::new(&self.language)),
                             cx,
                         ))

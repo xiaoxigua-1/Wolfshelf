@@ -300,3 +300,5 @@ admin.games.selected: "%{count} 件選択"
 admin.games.apply_proton: "Proton バージョンを適用"
 admin.games.proton_placeholder: "Proton バージョン"
 admin.games.refreshed: "%{count} 件のゲームを更新しました"
+
+config.admin_language_desc: "表示言語。ゲームのメタデータ取得にもこの言語を使います"

@@ -248,9 +248,8 @@ impl AddGameView {
         let game_id = game.id.clone();
         let source = game.source.clone();
         let settings = crate::settings::AdminSettings::load();
-        let client_settings = crate::settings::Settings::load();
         let token = Some(settings.bangumi_token.clone()).filter(|t| !t.is_empty());
-        let locale = crate::scraper::dlsite::Locale::from_language(&client_settings.language);
+        let locale = crate::scraper::dlsite::Locale::from_language(&settings.language);
         let handle = window.window_handle();
         log::info!("adding game {game_id} from {source}");
         // Fetch cover + wide banner in the background, then add and persist.

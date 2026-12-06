@@ -300,3 +300,5 @@ admin.games.selected: "已選 %{count} 個"
 admin.games.apply_proton: "套用 Proton 版本"
 admin.games.proton_placeholder: "Proton 版本"
 admin.games.refreshed: "已更新 %{count} 個遊戲"
+
+config.admin_language_desc: "介面語言，同時決定抓取遊戲中繼資料的語言"

@@ -300,3 +300,5 @@ admin.games.selected: "%{count} selected"
 admin.games.apply_proton: "Apply Proton version"
 admin.games.proton_placeholder: "Proton version"
 admin.games.refreshed: "Refreshed %{count} games"
+
+config.admin_language_desc: "Interface language and the language used when fetching game metadata"

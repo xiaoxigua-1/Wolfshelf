@@ -2,7 +2,7 @@
 
 use crate::data::Game;
 use crate::scraper::dlsite::Locale;
-use crate::settings::{AdminSettings, Settings};
+use crate::settings::AdminSettings;
 
 /// Re-scrape a game's metadata (and fill in missing cover/banner images).
 ///
@@ -16,9 +16,9 @@ pub async fn refresh_metadata(game: &Game) -> Result<Game, String> {
     };
     let query = game.id.clone();
     let admin = AdminSettings::load();
-    let client = Settings::load();
     let token = Some(admin.bangumi_token.clone()).filter(|t| !t.is_empty());
-    let locale = Locale::from_language(&client.language);
+    // Scraped metadata follows the admin app's language setting.
+    let locale = Locale::from_language(&admin.language);
     log::info!("refreshing metadata for {} ({source})", game.id);
 
     let meta = crate::scraper::fetch_metadata(&source, &query, token.clone(), locale)
