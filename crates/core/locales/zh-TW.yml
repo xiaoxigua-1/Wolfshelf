@@ -299,8 +299,11 @@ admin.games.menu: "更多操作"
 admin.games.selected: "已選 %{count} 個"
 admin.games.apply_proton: "套用 Proton 版本"
 admin.games.proton_placeholder: "Proton 版本"
-admin.games.refreshed: "已更新 %{count} 個遊戲"
+admin.games.refreshed: "已更新 %{count} 個遊戲，%{failed} 個失敗"
 
 config.admin_language_desc: "介面語言，同時決定抓取遊戲中繼資料的語言"
 
 config.client_language_desc: "只影響本應用程式的介面語言（中繼資料語言請在管理端設定）"
+
+admin.games.refreshing: "正在更新 %{count} 個遊戲的中繼資料…"
+admin.games.refresh_all_failed: "%{total} 個遊戲全部更新失敗（%{count} 個）"

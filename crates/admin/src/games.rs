@@ -167,39 +167,57 @@ impl GamesView {
                 .filter_map(|id| store.games.iter().find(|g| &g.id == id).cloned())
                 .collect()
         };
+        if games.is_empty() {
+            return;
+        }
+        let total = games.len();
+        window.push_notification(t!("admin.games.refreshing", count = total).to_string(), cx);
         let handle = window.window_handle();
         cx.spawn(async move |_, cx| {
-            let updated = cx
+            let (updated, failed) = cx
                 .background_spawn(async move {
                     wolfshelf_core::runtime::block_on(async {
-                        let mut results = Vec::new();
+                        let mut updated = Vec::new();
+                        let mut failed = 0usize;
                         for game in games {
                             match wolfshelf_core::ops::refresh_metadata(&game).await {
-                                Ok(game) => results.push(game),
-                                Err(err) => log::warn!("refresh {} failed: {err}", game.id),
+                                Ok(game) => updated.push(game),
+                                Err(err) => {
+                                    failed += 1;
+                                    log::warn!("refresh {} failed: {err}", game.id);
+                                }
                             }
                         }
-                        results
+                        (updated, failed)
                     })
                 })
                 .await;
             let count = updated.len();
             let _ = cx.update_window(handle, move |_, window, cx| {
+                if !updated.is_empty() {
+                    let mut library = AdminLibrary::load();
+                    for game in updated {
+                        library.upsert(&game);
+                        data::GameLibrary::replace(cx, game);
+                    }
+                    library.save();
+                }
                 if count == 0 {
                     window.push_notification(
-                        t!("notification.refresh_failed", error = "no games updated").to_string(),
+                        t!(
+                            "admin.games.refresh_all_failed",
+                            count = failed,
+                            total = total
+                        )
+                        .to_string(),
                         cx,
                     );
-                    return;
+                } else {
+                    window.push_notification(
+                        t!("admin.games.refreshed", count = count, failed = failed).to_string(),
+                        cx,
+                    );
                 }
-                let mut library = AdminLibrary::load();
-                for game in updated {
-                    library.upsert(&game);
-                    data::GameLibrary::replace(cx, game);
-                }
-                library.save();
-                window
-                    .push_notification(t!("admin.games.refreshed", count = count).to_string(), cx);
             });
         })
         .detach();

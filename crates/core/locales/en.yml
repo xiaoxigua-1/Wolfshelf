@@ -299,8 +299,11 @@ admin.games.menu: "More actions"
 admin.games.selected: "%{count} selected"
 admin.games.apply_proton: "Apply Proton version"
 admin.games.proton_placeholder: "Proton version"
-admin.games.refreshed: "Refreshed %{count} games"
+admin.games.refreshed: "Refreshed %{count} game(s), %{failed} failed"
 
 config.admin_language_desc: "Interface language and the language used when fetching game metadata"
 
 config.client_language_desc: "Interface language of this app only (metadata language is set in the admin app)"
+
+admin.games.refreshing: "Refreshing metadata for %{count} game(s)…"
+admin.games.refresh_all_failed: "Metadata refresh failed for all %{count}/%{total} game(s)"
