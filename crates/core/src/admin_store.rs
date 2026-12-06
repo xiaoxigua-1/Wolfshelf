@@ -22,7 +22,6 @@ pub struct GameRecord {
     pub developer: String,
     pub release_date: String,
     pub score: u8,
-    pub status: String,
     pub tags: Vec<String>,
     pub description: String,
     pub dir_path: String,
@@ -43,7 +42,6 @@ impl Default for GameRecord {
             developer: String::new(),
             release_date: String::new(),
             score: 0,
-            status: PlayStatus::Unplayed.to_string(),
             tags: Vec::new(),
             description: String::new(),
             dir_path: String::new(),
@@ -66,7 +64,6 @@ impl GameRecord {
             developer: game.developer.clone(),
             release_date: game.release_date.clone(),
             score: game.score,
-            status: game.status.to_string(),
             tags: game.tags.clone(),
             description: game.description.clone(),
             dir_path: game.dir_path.clone(),
@@ -79,8 +76,8 @@ impl GameRecord {
         }
     }
 
-    /// Playtime and play status come from the browse app's store, so they are
-    /// left at their defaults here and overlaid by the caller.
+    /// Playtime and play status belong to each browse client, so they are left
+    /// at their defaults here and overlaid by the caller.
     pub fn to_game(&self) -> Game {
         Game {
             poster: hue_from_id(&self.id),
@@ -92,7 +89,7 @@ impl GameRecord {
             playtime_hours: 0.0,
             last_played: "—".to_string(),
             score: self.score,
-            status: self.status.parse().unwrap_or(PlayStatus::Unplayed),
+            status: PlayStatus::Unplayed,
             tags: self.tags.clone(),
             description: self.description.clone(),
             dir_path: self.dir_path.clone(),

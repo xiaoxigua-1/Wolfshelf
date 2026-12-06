@@ -275,8 +275,6 @@ admin.games.empty_desc: "ゲームを追加してライブラリを作成しま�
 admin.games.col_name: "名前"
 admin.games.col_dir: "フォルダ"
 admin.games.col_proton: "Proton"
-admin.games.col_status: "状態"
-admin.games.col_playtime: "プレイ時間"
 admin.wolf.title: "Wolf"
 admin.wolf.apps: "アプリ"
 admin.wolf.lobbies: "ロビー"

@@ -10,7 +10,7 @@ use gpui_kit::{prelude::FluentBuilder as _, *};
 use rust_i18n::t;
 use wolfshelf_core::admin_store::AdminLibrary;
 use wolfshelf_core::data::{self, Game};
-use wolfshelf_ui::{empty_state, format_duration};
+use wolfshelf_ui::empty_state;
 
 pub struct GamesView {
     selected: Option<String>,
@@ -113,23 +113,6 @@ impl GamesView {
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
                             .child(proton),
-                    )
-                    .child(
-                        div()
-                            .w(px(90.0))
-                            .flex_shrink_0()
-                            .truncate()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(game.status.label()),
-                    )
-                    .child(
-                        div()
-                            .w(px(80.0))
-                            .flex_shrink_0()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(format_duration((game.playtime_hours * 3600.0) as i64)),
                     ),
             )
             .child(
@@ -185,8 +168,6 @@ impl Render for GamesView {
             .child(self.header_cell(t!("admin.games.col_name").to_string(), None, cx))
             .child(self.header_cell(t!("admin.games.col_dir").to_string(), None, cx))
             .child(self.header_cell(t!("admin.games.col_proton").to_string(), Some(96.0), cx))
-            .child(self.header_cell(t!("admin.games.col_status").to_string(), Some(90.0), cx))
-            .child(self.header_cell(t!("admin.games.col_playtime").to_string(), Some(80.0), cx))
             .child(div().w(px(72.0)).flex_shrink_0());
 
         let handle = window.window_handle();
