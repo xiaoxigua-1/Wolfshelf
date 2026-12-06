@@ -26,10 +26,10 @@ fn main() {
 
             // The management app owns the library TOML that the browse app
             // reads (via WOLFSHELF_LIBRARY_FILE).
-            let library = admin_store::AdminLibrary::load();
-            log::info!("loaded {} games", library.games.len());
+            let games = admin_store::AdminLibrary::load();
+            log::info!("loaded {} games", games.len());
             cx.set_global(data::GameLibrary {
-                games: library.games(),
+                games,
                 collections: Vec::new(),
                 membership: std::collections::HashMap::new(),
             });

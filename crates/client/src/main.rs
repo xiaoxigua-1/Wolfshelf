@@ -31,7 +31,7 @@ fn main() {
             let client_pool = runtime::block_on(db::open_client())
                 .unwrap_or_else(|err| panic!("failed to open client database: {err}"));
 
-            let mut games = wolfshelf_core::admin_store::AdminLibrary::load().games();
+            let mut games = wolfshelf_core::admin_store::AdminLibrary::load();
             let play_states =
                 runtime::block_on(db::load_play_states(&client_pool)).unwrap_or_default();
             for game in games.iter_mut() {

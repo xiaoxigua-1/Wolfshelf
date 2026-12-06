@@ -72,13 +72,11 @@ impl GamesView {
         if ids.is_empty() {
             return;
         }
-        let mut library = AdminLibrary::load();
         for id in &ids {
             data::GameLibrary::remove(cx, id);
-            library.remove(id);
+            AdminLibrary::remove(id);
             self.selected.remove(id);
         }
-        library.save();
         cx.notify();
     }
 
@@ -195,12 +193,10 @@ impl GamesView {
             let count = updated.len();
             let _ = cx.update_window(handle, move |_, window, cx| {
                 if !updated.is_empty() {
-                    let mut library = AdminLibrary::load();
+                    AdminLibrary::upsert_many(&updated);
                     for game in updated {
-                        library.upsert(&game);
                         data::GameLibrary::replace(cx, game);
                     }
-                    library.save();
                 }
                 if count == 0 {
                     window.push_notification(
@@ -234,14 +230,14 @@ impl GamesView {
             .selected_value()
             .cloned()
             .unwrap_or_else(|| "UMU-Proton".to_string());
-        let mut library = AdminLibrary::load();
+        let mut changed = Vec::new();
         for game in cx.global_mut::<data::GameLibrary>().games.iter_mut() {
             if self.selected.contains(&game.id) {
                 game.proton_version = proton.clone();
-                library.upsert(game);
+                changed.push(game.clone());
             }
         }
-        library.save();
+        AdminLibrary::upsert_many(&changed);
         cx.refresh_windows();
         cx.notify();
     }

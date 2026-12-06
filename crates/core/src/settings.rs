@@ -107,8 +107,10 @@ pub struct AdminSettings {
     pub wolf_socket: String,
     /// Docker image used to launch games.
     pub wolf_image: String,
-    /// UI language label shared with the browse app.
+    /// UI language label, also used for metadata scraping.
     pub language: String,
+    /// Game library records (see `admin_store::GameRecord`).
+    pub games: Vec<crate::admin_store::GameRecord>,
 }
 
 impl Default for AdminSettings {
@@ -120,13 +122,39 @@ impl Default for AdminSettings {
             wolf_socket: String::new(),
             wolf_image: String::new(),
             language: "English".to_string(),
+            games: Vec::new(),
         }
     }
 }
 
 impl AdminSettings {
     pub fn load() -> Self {
-        confy::load("wolfshelf-admin", None).unwrap_or_default()
+        let mut settings: Self = confy::load("wolfshelf-admin", None).unwrap_or_default();
+        // Older builds kept the library in a separate `wolfshelf-library.toml`;
+        // import it once when the merged file has no games yet.
+        if settings.games.is_empty()
+            && let Some(games) = Self::legacy_library_games()
+        {
+            settings.games = games;
+            settings.save();
+        }
+        settings
+    }
+
+    /// Read the pre-merge `wolfshelf-library.toml` (a `[[games]]` array).
+    fn legacy_library_games() -> Option<Vec<crate::admin_store::GameRecord>> {
+        let path = confy::get_configuration_file_path("wolfshelf-admin", None)
+            .ok()?
+            .parent()?
+            .join("wolfshelf-library.toml");
+        let text = std::fs::read_to_string(path).ok()?;
+        #[derive(serde::Deserialize)]
+        struct Legacy {
+            #[serde(default)]
+            games: Vec<crate::admin_store::GameRecord>,
+        }
+        let legacy: Legacy = toml::from_str(&text).ok()?;
+        (!legacy.games.is_empty()).then_some(legacy.games)
     }
 
     pub fn save(&self) {

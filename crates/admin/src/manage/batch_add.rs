@@ -276,11 +276,7 @@ impl BatchAddView {
             let _ = this.update(cx, |this, cx| {
                 let status = match outcome {
                     Ok(game) => {
-                        {
-                            let mut library = wolfshelf_core::admin_store::AdminLibrary::load();
-                            library.upsert(&game);
-                            library.save();
-                        }
+                        wolfshelf_core::admin_store::AdminLibrary::upsert(&game);
                         if GameLibrary::add(cx, game) {
                             RowStatus::Success
                         } else {

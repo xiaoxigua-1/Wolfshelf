@@ -436,10 +436,8 @@ pub fn prompt_properties(game_id: String, window: &mut Window, cx: &mut App) {
                 game.debug_log = debug_ok.get();
 
                 data::GameLibrary::replace(cx, game.clone());
-                // Persist to the library TOML owned by this app.
-                let mut library = AdminLibrary::load();
-                library.upsert(&game);
-                library.save();
+                // Persist into the admin settings TOML owned by this app.
+                AdminLibrary::upsert(&game);
                 true
             })
     });

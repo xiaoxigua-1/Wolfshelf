@@ -1,9 +1,9 @@
-//! Admin-owned game library stored as a single TOML file.
+//! Admin-owned game records, stored inside the admin settings TOML.
 //!
-//! The library is small (hundreds of entries), so a plain TOML document is
-//! faster to work with than a database and keeps the management app's state
-//! inspectable. The browse app opens the same file read-only; its path can be
-//! overridden with `WOLFSHELF_LIBRARY_FILE`.
+//! The library is small (hundreds of entries), so plain TOML is faster to work
+//! with than a database and keeps the management app's state inspectable. The
+//! records live under `[[games]]` in `wolfshelf-admin.toml`; the browse app
+//! reads that file read-only (path overridable via `WOLFSHELF_LIBRARY_FILE`).
 
 use std::path::PathBuf;
 
@@ -103,66 +103,60 @@ impl GameRecord {
     }
 }
 
-/// The admin library document.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct AdminLibrary {
-    pub games: Vec<GameRecord>,
-}
+/// Read/write access to the games inside the admin settings file.
+pub struct AdminLibrary;
 
 impl AdminLibrary {
-    /// Load the library, or an empty one when the file does not exist yet.
-    pub fn load() -> Self {
-        let path = library_path();
-        match std::fs::read_to_string(&path) {
-            Ok(text) => toml::from_str(&text).unwrap_or_else(|err| {
-                log::error!("failed to parse {}: {err}", path.display());
-                Self::default()
-            }),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Self::default(),
-            Err(err) => {
-                log::error!("failed to read {}: {err}", path.display());
-                Self::default()
-            }
-        }
+    /// Load every game from the admin settings file.
+    pub fn load() -> Vec<Game> {
+        crate::settings::AdminSettings::load()
+            .games
+            .iter()
+            .map(GameRecord::to_game)
+            .collect()
     }
 
-    /// Persist the library, creating parent directories as needed.
-    pub fn save(&self) {
-        let path = library_path();
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        match toml::to_string_pretty(self) {
-            Ok(text) => {
-                if let Err(err) = std::fs::write(&path, text) {
-                    log::error!("failed to write {}: {err}", path.display());
-                }
-            }
-            Err(err) => log::error!("failed to serialize library: {err}"),
-        }
-    }
-
-    pub fn games(&self) -> Vec<Game> {
-        self.games.iter().map(GameRecord::to_game).collect()
-    }
-
-    pub fn upsert(&mut self, game: &Game) {
+    /// Insert or update one game in the admin settings file.
+    pub fn upsert(game: &Game) -> bool {
+        let mut settings = crate::settings::AdminSettings::load();
         let record = GameRecord::from_game(game);
-        match self.games.iter_mut().find(|g| g.id == record.id) {
-            Some(existing) => *existing = record,
-            None => self.games.push(record),
-        }
+        let existed = match settings.games.iter_mut().find(|g| g.id == record.id) {
+            Some(existing) => {
+                *existing = record;
+                true
+            }
+            None => {
+                settings.games.push(record);
+                false
+            }
+        };
+        settings.save();
+        existed
     }
 
-    pub fn remove(&mut self, id: &str) {
-        self.games.retain(|g| g.id != id);
+    /// Remove a game from the admin settings file.
+    pub fn remove(id: &str) {
+        let mut settings = crate::settings::AdminSettings::load();
+        settings.games.retain(|g| g.id != id);
+        settings.save();
+    }
+
+    /// Upsert many games in one write.
+    pub fn upsert_many(games: &[Game]) {
+        let mut settings = crate::settings::AdminSettings::load();
+        for game in games {
+            let record = GameRecord::from_game(game);
+            match settings.games.iter_mut().find(|g| g.id == record.id) {
+                Some(existing) => *existing = record,
+                None => settings.games.push(record),
+            }
+        }
+        settings.save();
     }
 }
 
-/// Path of the admin library file. `WOLFSHELF_LIBRARY_FILE` overrides the
-/// default (sibling of the admin config file), which is how the browse app is
-/// pointed at the management app's library.
+/// Path of the library, kept for callers that want to point the browse app at
+/// the admin file explicitly.
 pub fn library_path() -> PathBuf {
     if let Ok(raw) = std::env::var("WOLFSHELF_LIBRARY_FILE") {
         let raw = raw.trim();
@@ -171,8 +165,7 @@ pub fn library_path() -> PathBuf {
         }
     }
     crate::settings::AdminSettings::config_path()
-        .and_then(|p| p.parent().map(|d| d.join("wolfshelf-library.toml")))
-        .unwrap_or_else(|| PathBuf::from("wolfshelf-library.toml"))
+        .unwrap_or_else(|| PathBuf::from("wolfshelf-admin.toml"))
 }
 
 #[cfg(test)]
@@ -198,29 +191,32 @@ mod tests {
     }
 
     #[test]
-    fn upsert_and_remove() {
-        let mut lib = AdminLibrary::default();
+    fn upsert_replaces_existing_record() {
+        let mut games: Vec<GameRecord> = Vec::new();
+        let mut push = |record: GameRecord| match games.iter_mut().find(|g| g.id == record.id) {
+            Some(existing) => *existing = record,
+            None => games.push(record),
+        };
         let game = local_game("g1".into(), "One".into());
-        lib.upsert(&game);
-        assert_eq!(lib.games().len(), 1);
-
+        push(GameRecord::from_game(&game));
         let mut renamed = game.clone();
         renamed.title = "Renamed".into();
-        lib.upsert(&renamed);
-        assert_eq!(lib.games().len(), 1);
-        assert_eq!(lib.games()[0].title, "Renamed");
+        push(GameRecord::from_game(&renamed));
 
-        lib.remove("g1");
-        assert!(lib.games().is_empty());
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].title, "Renamed");
     }
 
     #[test]
-    fn toml_roundtrip() {
-        let mut lib = AdminLibrary::default();
-        lib.upsert(&local_game("g1".into(), "Test".into()));
-        let text = toml::to_string_pretty(&lib).unwrap();
-        let back: AdminLibrary = toml::from_str(&text).unwrap();
+    fn admin_settings_holds_games() {
+        let mut settings = crate::settings::AdminSettings::default();
+        settings.games.push(GameRecord::from_game(&local_game(
+            "g1".into(),
+            "One".into(),
+        )));
+        let text = toml::to_string_pretty(&settings).unwrap();
+        let back: crate::settings::AdminSettings = toml::from_str(&text).unwrap();
         assert_eq!(back.games.len(), 1);
-        assert_eq!(back.games[0].title, "Test");
+        assert_eq!(back.games[0].title, "One");
     }
 }

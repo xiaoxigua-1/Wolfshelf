@@ -285,10 +285,8 @@ impl AddGameView {
                 game.cover_path = cover;
                 game.banner_path = banner;
                 let name = game.title.clone();
-                // Persist to the library TOML this app owns.
-                let mut library = wolfshelf_core::admin_store::AdminLibrary::load();
-                library.upsert(&game);
-                library.save();
+                // Persist into the admin settings TOML this app owns.
+                wolfshelf_core::admin_store::AdminLibrary::upsert(&game);
                 if GameLibrary::add(cx, game) {
                     window.push_notification(t!("notification.added", name = name).to_string(), cx);
                 } else {

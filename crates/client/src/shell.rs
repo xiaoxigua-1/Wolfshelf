@@ -45,7 +45,7 @@ pub fn confirm_delete_game(id: String, title: String, window: &mut Window, cx: &
 /// Reload the game library from the admin app's TOML file and re-apply this
 /// app's own play state. Metadata editing/refreshing happens in the admin app.
 pub fn reload_library(window: &mut Window, cx: &mut App) {
-    let mut games = wolfshelf_core::admin_store::AdminLibrary::load().games();
+    let mut games = wolfshelf_core::admin_store::AdminLibrary::load();
     let client_pool = wolfshelf_core::db::client_pool(cx);
     let play_states =
         wolfshelf_core::runtime::block_on(wolfshelf_core::db::load_play_states(&client_pool))
