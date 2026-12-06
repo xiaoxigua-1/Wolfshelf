@@ -472,15 +472,9 @@ impl LibraryView {
                     game.debug_log = debug_ok.get();
 
                     data::GameLibrary::replace(cx, game.clone());
-                    let pool = crate::db::pool(cx);
-                    cx.background_spawn(async move {
-                        if let Err(err) =
-                            crate::runtime::block_on(crate::db::upsert_game(&pool, &game))
-                        {
-                            log::error!("failed to save game properties: {err}");
-                        }
-                    })
-                    .detach();
+                    // Properties are persisted to the admin database; this app
+                    // only updates its in-memory copy, so the admin GUI remains
+                    // the single writer of game definitions.
                     true
                 })
         });

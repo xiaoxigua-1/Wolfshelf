@@ -46,7 +46,7 @@ pub fn confirm_delete_game(id: String, title: String, window: &mut Window, cx: &
             .ok_text(t!("common.delete"))
             .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
             .on_ok(move |_, _, cx| {
-                let pool = crate::db::pool(cx);
+                let pool = crate::db::client_pool(cx);
                 let _ = crate::runtime::block_on(crate::db::delete_game(&pool, &id));
                 crate::data::GameLibrary::remove(cx, &id);
                 true
@@ -73,7 +73,6 @@ pub fn refresh_game_metadata(id: String, window: &mut Window, cx: &mut App) {
     };
     let query = game.id.clone();
     log::info!("refreshing metadata for {} ({source})", game.id);
-    let pool = crate::db::pool(cx);
     let settings = crate::settings::AdminSettings::load();
     let client_settings = crate::settings::Settings::load();
     let token = Some(settings.bangumi_token.clone()).filter(|t| !t.is_empty());
@@ -129,7 +128,8 @@ pub fn refresh_game_metadata(id: String, window: &mut Window, cx: &mut App) {
                     {
                         game.banner_path = path;
                     }
-                    let _ = crate::db::upsert_game(&pool, &game).await;
+                    // Game definitions are written by the admin GUI. Refresh
+                    // only updates this app's in-memory copy.
                     Ok(game)
                 })
             })

@@ -375,7 +375,7 @@ impl LibraryView {
     fn update_game_status(&mut self, id: &str, status: PlayStatus, cx: &mut Context<Self>) {
         log::debug!("game {id} status -> {status}");
         data::GameLibrary::set_status(cx, id, status);
-        let pool = crate::db::pool(cx);
+        let pool = crate::db::client_pool(cx);
         let id = id.to_string();
         let label = status.label();
         cx.background_spawn(async move {
