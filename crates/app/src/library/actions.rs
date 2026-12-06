@@ -19,7 +19,7 @@ impl LibraryView {
             return;
         };
         let game_id = game.id.clone();
-        let settings = crate::settings::Settings::load();
+        let settings = crate::settings::AdminSettings::load();
         log::info!("starting game {game_id}");
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -65,7 +65,7 @@ impl LibraryView {
             return;
         };
         let game_id = game.id.clone();
-        let settings = crate::settings::Settings::load();
+        let settings = crate::settings::AdminSettings::load();
         log::info!("stopping game {game_id}");
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -101,7 +101,7 @@ impl LibraryView {
             return;
         };
         let game_id = game.id.clone();
-        let settings = crate::settings::Settings::load();
+        let settings = crate::settings::AdminSettings::load();
         log::info!("reconnecting game {game_id}");
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -897,7 +897,7 @@ fn reconcile_sessions(
     game_ids: &[String],
     prev_active: &HashSet<String>,
 ) -> Option<Reconcile> {
-    let settings = crate::settings::Settings::load();
+    let settings = crate::settings::AdminSettings::load();
     let running = crate::runtime::block_on(crate::wolf::running_games(&settings, game_ids)).ok()?;
     let running_set: HashSet<String> = running.iter().cloned().collect();
     let open = crate::runtime::block_on(crate::db::open_sessions(pool)).unwrap_or_default();

@@ -213,9 +213,10 @@ impl BatchAddView {
         } else {
             id.clone()
         };
-        let settings = crate::settings::Settings::load();
+        let settings = crate::settings::AdminSettings::load();
+        let client_settings = crate::settings::Settings::load();
         let token = Some(settings.bangumi_token.clone()).filter(|t| !t.is_empty());
-        let locale = crate::scraper::dlsite::Locale::from_language(&settings.language);
+        let locale = crate::scraper::dlsite::Locale::from_language(&client_settings.language);
         let pool = crate::db::pool(cx);
 
         self.rows[ix].status = RowStatus::Loading;

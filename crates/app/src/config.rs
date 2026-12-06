@@ -22,6 +22,7 @@ pub struct ConfigView {
     pub animations_enabled: bool,
     pub chart_interactions_enabled: bool,
     settings: crate::settings::Settings,
+    admin: crate::settings::AdminSettings,
     bangumi_token: Entity<InputState>,
     wolf_api_url: Entity<InputState>,
     wolf_socket: Entity<InputState>,
@@ -35,10 +36,11 @@ pub struct ConfigView {
 impl ConfigView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = crate::settings::Settings::load();
+        let admin = crate::settings::AdminSettings::load();
         let bangumi_token = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(t!("config.bangumi_placeholder"))
-                .default_value(settings.bangumi_token.clone())
+                .default_value(admin.bangumi_token.clone())
         });
         let languages = vec![
             "English".to_string(),
@@ -74,17 +76,17 @@ impl ConfigView {
         let wolf_api_url = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("http://127.0.0.1:47989")
-                .default_value(settings.wolf_api_url.clone())
+                .default_value(admin.wolf_api_url.clone())
         });
         let wolf_socket = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(t!("config.wolf_socket_placeholder"))
-                .default_value(settings.wolf_socket.clone())
+                .default_value(admin.wolf_socket.clone())
         });
         let wolf_image = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(t!("config.wolf_image_placeholder"))
-                .default_value(settings.wolf_image.clone())
+                .default_value(admin.wolf_image.clone())
         });
         Self {
             tab: 0,
@@ -94,6 +96,7 @@ impl ConfigView {
             animations_enabled: settings.animations_enabled,
             chart_interactions_enabled: settings.chart_interactions_enabled,
             settings,
+            admin,
             bangumi_token,
             wolf_api_url,
             wolf_socket,
@@ -118,11 +121,12 @@ impl ConfigView {
             .selected_value()
             .cloned()
             .unwrap_or_else(|| "English".to_string());
-        self.settings.bangumi_token = self.bangumi_token.read(cx).value().trim().to_string();
-        self.settings.wolf_api_url = self.wolf_api_url.read(cx).value().trim().to_string();
-        self.settings.wolf_socket = self.wolf_socket.read(cx).value().trim().to_string();
-        self.settings.wolf_image = self.wolf_image.read(cx).value().trim().to_string();
         self.settings.save();
+        self.admin.bangumi_token = self.bangumi_token.read(cx).value().trim().to_string();
+        self.admin.wolf_api_url = self.wolf_api_url.read(cx).value().trim().to_string();
+        self.admin.wolf_socket = self.wolf_socket.read(cx).value().trim().to_string();
+        self.admin.wolf_image = self.wolf_image.read(cx).value().trim().to_string();
+        self.admin.save();
     }
 
     fn row(

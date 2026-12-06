@@ -1,11 +1,15 @@
-//! User configuration, persisted with confy (TOML in the platform config dir).
+//! Configuration files, persisted with confy (TOML in the platform config dir).
 //!
-//! `confy::load("wolfshelf", None)` reads `~/.config/wolfshelf/wolfshelf.toml`
-//! on Linux (platform-appropriate elsewhere); missing/corrupt files fall back
-//! to defaults. Every mutation is written back with `confy::store`.
+//! Two separate files keep the browse app (client) and the management app
+//! (admin) from writing each other's state:
+//!
+//! - `wolfshelf.toml` — appearance, language and wall/nav ordering (client).
+//! - `wolfshelf-admin.toml` — Wolf connection and scraper credentials (admin).
 
 use serde::{Deserialize, Serialize};
 
+/// Settings owned by the browse app (`wolfshelf`), including the collection
+/// orders it maintains itself because it never writes the admin database.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -18,20 +22,16 @@ pub struct Settings {
     pub chart_interactions_enabled: bool,
     /// UI language label (matches the Config page Select).
     pub language: String,
-    /// Optional Bangumi personal access token; empty = anonymous.
-    pub bangumi_token: String,
-    /// Default scraper provider label for the batch dialog.
-    pub default_source: String,
-    /// Wolf API base URL (e.g. `http://127.0.0.1:47989`), used when no socket.
-    pub wolf_api_url: String,
-    /// Path to Wolf's UNIX socket (empty → `$XDG_RUNTIME_DIR/wolf/wolf.sock`).
-    pub wolf_socket: String,
-    /// Docker image used to launch games; left empty until a galgame image exists.
-    pub wolf_image: String,
     /// Sort mode for the game wall's synthetic All games section.
     pub wall_all_sort: String,
     /// Position of the All games section among the wall's collections.
     pub wall_all_position: i64,
+    /// Explicit wall ordering of collection ids; missing ids fall back to the
+    /// collection's own `sort` value.
+    pub wall_order: Vec<String>,
+    /// Explicit nav ordering of collection ids; missing ids fall back to the
+    /// collection's own `nav_sort` value.
+    pub nav_order: Vec<String>,
 }
 
 impl Default for Settings {
@@ -43,13 +43,10 @@ impl Default for Settings {
             animations_enabled: true,
             chart_interactions_enabled: true,
             language: "English".to_string(),
-            bangumi_token: String::new(),
-            default_source: "DLsite".to_string(),
-            wolf_api_url: "http://127.0.0.1:47989".to_string(),
-            wolf_socket: String::new(),
-            wolf_image: String::new(),
             wall_all_sort: "name".to_string(),
             wall_all_position: 1_000_000,
+            wall_order: Vec::new(),
+            nav_order: Vec::new(),
         }
     }
 }
@@ -95,6 +92,54 @@ impl Settings {
     }
 }
 
+/// Settings owned by the management app (`wolfshelf-admin`): Wolf connection
+/// details and scraper credentials.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AdminSettings {
+    /// Optional Bangumi personal access token; empty = anonymous.
+    pub bangumi_token: String,
+    /// Default scraper provider label for the batch dialog.
+    pub default_source: String,
+    /// Wolf API base URL (e.g. `http://127.0.0.1:47989`), used when no socket.
+    pub wolf_api_url: String,
+    /// Path to Wolf's UNIX socket (empty → `$XDG_RUNTIME_DIR/wolf/wolf.sock`).
+    pub wolf_socket: String,
+    /// Docker image used to launch games.
+    pub wolf_image: String,
+    /// UI language label shared with the browse app.
+    pub language: String,
+}
+
+impl Default for AdminSettings {
+    fn default() -> Self {
+        Self {
+            bangumi_token: String::new(),
+            default_source: "DLsite".to_string(),
+            wolf_api_url: "http://127.0.0.1:47989".to_string(),
+            wolf_socket: String::new(),
+            wolf_image: String::new(),
+            language: "English".to_string(),
+        }
+    }
+}
+
+impl AdminSettings {
+    pub fn load() -> Self {
+        confy::load("wolfshelf-admin", None).unwrap_or_default()
+    }
+
+    pub fn save(&self) {
+        if let Err(err) = confy::store("wolfshelf-admin", None, self) {
+            log::error!("failed to save admin config: {err}");
+        }
+    }
+
+    pub fn config_path() -> Option<std::path::PathBuf> {
+        confy::get_configuration_file_path("wolfshelf-admin", None).ok()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,28 +148,37 @@ mod tests {
     fn defaults_are_sane() {
         let s = Settings::default();
         assert!(s.dark_mode);
-        assert!(s.bangumi_token.is_empty());
-        assert_eq!(s.default_source, "DLsite");
+        assert!(s.wall_order.is_empty());
+        let admin = AdminSettings::default();
+        assert!(admin.bangumi_token.is_empty());
+        assert_eq!(admin.default_source, "DLsite");
     }
 
     #[test]
     fn roundtrips_through_serde() {
-        let s = Settings {
+        let admin = AdminSettings {
             bangumi_token: "tok".into(),
-            dark_mode: false,
             ..Default::default()
         };
-        let text = serde_json::to_string(&s).unwrap();
-        let back: Settings = serde_json::from_str(&text).unwrap();
+        let text = serde_json::to_string(&admin).unwrap();
+        let back: AdminSettings = serde_json::from_str(&text).unwrap();
         assert_eq!(back.bangumi_token, "tok");
+
+        let s = Settings {
+            dark_mode: false,
+            nav_order: vec!["a".into()],
+            ..Default::default()
+        };
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert!(!back.dark_mode);
+        assert_eq!(back.nav_order, vec!["a".to_string()]);
     }
 
     #[test]
     fn missing_fields_fall_back_to_defaults() {
         // serde(default) lets partial configs load without every key.
-        let back: Settings = serde_json::from_str(r#"{"dark_mode": false}"#).unwrap();
-        assert!(!back.dark_mode);
-        assert_eq!(back.default_source, "DLsite");
+        let back: AdminSettings = serde_json::from_str(r#"{"default_source": "Steam"}"#).unwrap();
+        assert_eq!(back.default_source, "Steam");
+        assert_eq!(back.wolf_api_url, "http://127.0.0.1:47989");
     }
 }

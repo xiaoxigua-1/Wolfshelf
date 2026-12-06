@@ -16,7 +16,7 @@ use wolf_api::{
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::data::Game;
-use crate::settings::Settings;
+use crate::settings::AdminSettings;
 
 #[derive(Debug, thiserror::Error)]
 pub enum WolfError {
@@ -36,7 +36,7 @@ pub enum WolfError {
 
 /// Ask Wolf to launch a game: create (or reuse) a lobby for its docker runner
 /// and join it with the current session.
-pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfError> {
+pub async fn start_game(settings: &AdminSettings, game: &Game) -> Result<(), WolfError> {
     let image = settings.wolf_image.trim();
     if image.is_empty() {
         return Err(WolfError::MissingImage);
@@ -199,7 +199,7 @@ pub async fn start_game(settings: &Settings, game: &Game) -> Result<(), WolfErro
 
 /// Re-join the running lobby for a game with the current stream session (used
 /// after the Moonlight client reconnects).
-pub async fn reconnect_game(settings: &Settings, game: &Game) -> Result<(), WolfError> {
+pub async fn reconnect_game(settings: &AdminSettings, game: &Game) -> Result<(), WolfError> {
     let configured = resolve_session_id();
     let client = build_client(settings)?;
     let name = runner_name(&game.id);
@@ -244,7 +244,7 @@ pub async fn reconnect_game(settings: &Settings, game: &Game) -> Result<(), Wolf
 pub fn spawn_event_watcher(tx: UnboundedSender<()>) {
     crate::runtime::spawn(async move {
         loop {
-            let settings = Settings::load();
+            let settings = AdminSettings::load();
             if let Err(err) = watch_events(&settings, &tx).await {
                 log::warn!("wolf events watcher: {err}");
             }
@@ -254,7 +254,7 @@ pub fn spawn_event_watcher(tx: UnboundedSender<()>) {
     });
 }
 
-async fn watch_events(settings: &Settings, tx: &UnboundedSender<()>) -> Result<(), WolfError> {
+async fn watch_events(settings: &AdminSettings, tx: &UnboundedSender<()>) -> Result<(), WolfError> {
     let client = build_client(settings)?;
     let mut response = client.events().await?;
     let _ = tx.send(());
@@ -282,7 +282,7 @@ fn is_lifecycle_event(event: &str) -> bool {
 }
 
 /// Build a Wolf client from the configured transport.
-fn build_client(settings: &Settings) -> Result<Client, WolfError> {
+fn build_client(settings: &AdminSettings) -> Result<Client, WolfError> {
     let mut builder = ClientBuilder::new(api_base(settings));
     match resolve_socket(settings) {
         Some(socket) => {
@@ -301,7 +301,7 @@ pub fn runner_name(game_id: &str) -> String {
 
 /// Which of `game_ids` currently have a running Wolf lobby/container.
 pub async fn running_games(
-    settings: &Settings,
+    settings: &AdminSettings,
     game_ids: &[String],
 ) -> Result<Vec<String>, WolfError> {
     let client = build_client(settings)?;
@@ -322,7 +322,7 @@ pub async fn running_games(
 }
 
 /// Stop the Wolf lobby (and therefore the container) for a game.
-pub async fn stop_game(settings: &Settings, game: &Game) -> Result<(), WolfError> {
+pub async fn stop_game(settings: &AdminSettings, game: &Game) -> Result<(), WolfError> {
     let client = build_client(settings)?;
     let name = runner_name(&game.id);
     for lobby in client.list_lobbies().await? {
@@ -341,7 +341,7 @@ pub async fn stop_game(settings: &Settings, game: &Game) -> Result<(), WolfError
 
 /// Path to Wolf's UNIX socket: the configured value, then `WOLF_SOCKET_PATH`,
 /// then `$XDG_RUNTIME_DIR/wolf/wolf.sock` when it exists.
-fn resolve_socket(settings: &Settings) -> Option<PathBuf> {
+fn resolve_socket(settings: &AdminSettings) -> Option<PathBuf> {
     let configured = settings.wolf_socket.trim();
     if !configured.is_empty() {
         return Some(socket_path(configured));
@@ -367,7 +367,7 @@ fn socket_path(raw: &str) -> PathBuf {
     }
 }
 
-fn api_base(settings: &Settings) -> String {
+fn api_base(settings: &AdminSettings) -> String {
     let raw = settings.wolf_api_url.trim();
     let base = if raw.is_empty() {
         "http://127.0.0.1:47989"
