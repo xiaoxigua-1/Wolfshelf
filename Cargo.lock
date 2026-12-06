@@ -8880,6 +8880,32 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "wolf-api",
+ "wolfshelf-core",
+]
+
+[[package]]
+name = "wolfshelf-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "confy",
+ "encoding_rs",
+ "env_logger",
+ "gpui-kit",
+ "jiff",
+ "libsqlite3-sys",
+ "log",
+ "regex",
+ "reqwest",
+ "rust-i18n",
+ "scraper",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "strum",
+ "thiserror 2.0.21",
+ "tokio",
+ "wolf-api",
 ]
 
 [[package]]

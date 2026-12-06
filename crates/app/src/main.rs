@@ -1,25 +1,17 @@
 mod app;
 mod config;
-mod data;
-mod db;
 mod dialogs;
-mod exe;
-mod images;
 mod library;
 mod record;
-mod runtime;
-#[allow(dead_code)] // search-name helpers get used when the scraper is wired in
-mod scanner;
-mod scraper;
-mod settings;
-mod theme;
-mod util;
-mod wolf;
+
+// Shared core modules live in the `wolfshelf-core` crate; keep the existing
+// `crate::data`-style paths working while the GUI binary is split up.
+use wolfshelf_core::{data, db, exe, images, runtime, scanner, scraper, settings, theme, util, wolf};
 
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 
-rust_i18n::i18n!("locales", fallback = "en");
+rust_i18n::i18n!("../core/locales", fallback = "en");
 
 gpui_kit::actions!(wolfshelf, [Quit]);
 
