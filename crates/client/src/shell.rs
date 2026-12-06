@@ -13,35 +13,6 @@ use gpui_kit::component::{
 use gpui_kit::{base::InteractiveElementExt as _, *};
 use rust_i18n::t;
 
-/// Carries the target game id so any menu can request a deletion.
-#[derive(Clone, PartialEq, Debug, serde::Deserialize, gpui_kit::Action)]
-#[action(namespace = wolfshelf, no_json)]
-pub struct DeleteGame {
-    pub id: String,
-}
-
-/// Open a confirmation dialog; on confirm, delete the game from the DB and the
-/// in-memory library. Used by the library context menu and the detail menu.
-pub fn confirm_delete_game(id: String, title: String, window: &mut Window, cx: &mut App) {
-    window.open_alert_dialog(cx, move |alert, _, _| {
-        let id = id.clone();
-        let title = title.clone();
-        alert
-            .title(t!("delete.title", title = title).to_string())
-            .description(t!("delete.description"))
-            .confirm()
-            .ok_text(t!("common.delete"))
-            .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
-            .on_ok(move |_, _, cx| {
-                let pool = wolfshelf_core::db::client_pool(cx);
-                let _ =
-                    wolfshelf_core::runtime::block_on(wolfshelf_core::db::delete_game(&pool, &id));
-                wolfshelf_core::data::GameLibrary::remove(cx, &id);
-                true
-            })
-    });
-}
-
 /// Reload the game library from the admin app's TOML file and re-apply this
 /// app's own play state. Metadata editing/refreshing happens in the admin app.
 pub fn reload_library(window: &mut Window, cx: &mut App) {
@@ -430,17 +401,6 @@ impl Render for WolfshelfApp {
         div()
             .id("wolfshelf-root")
             .track_focus(&self.focus_handle)
-            .on_action(cx.listener(|_, action: &DeleteGame, window, cx| {
-                let id = action.id.clone();
-                let title = cx
-                    .global::<wolfshelf_core::data::GameLibrary>()
-                    .games
-                    .iter()
-                    .find(|g| g.id == id)
-                    .map(|g| g.title.clone())
-                    .unwrap_or_else(|| id.clone());
-                confirm_delete_game(id, title, window, cx);
-            }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 if event.keystroke.key == "escape" && this.page == Page::Library {
                     let (sorting, selecting) = {

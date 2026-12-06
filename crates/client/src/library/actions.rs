@@ -3,7 +3,6 @@
 use super::*;
 use crate::data::{self, PlayStatus};
 use gpui_kit::component::calendar::Date;
-use rust_i18n::t;
 use std::collections::{HashMap, HashSet};
 
 impl LibraryView {
@@ -479,56 +478,6 @@ impl LibraryView {
         cx.notify();
     }
 
-    pub(super) fn confirm_delete_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let count = self.selection.len();
-        if count == 0 {
-            return;
-        }
-        let ids: Vec<String> = self.selection.iter().cloned().collect();
-        let weak = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let ids = ids.clone();
-            let weak = weak.clone();
-            alert
-                .title(t!("batch_delete.title", count = count).to_string())
-                .description(t!("batch_delete.desc"))
-                .confirm()
-                .ok_text(t!("common.delete"))
-                .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
-                .on_ok(move |_, _, cx| {
-                    let pool = crate::db::client_pool(cx);
-                    let ids_bg = ids.clone();
-                    cx.background_spawn(async move {
-                        // Games live in the admin database (read-only to this
-                        // app); remove only this app's play history.
-                        for id in ids_bg {
-                            if let Err(err) =
-                                crate::runtime::block_on(crate::db::delete_game_history(&pool, &id))
-                            {
-                                log::error!("failed to delete history for {id}: {err}");
-                            }
-                        }
-                    })
-                    .detach();
-                    for id in &ids {
-                        data::GameLibrary::remove(cx, id);
-                    }
-                    if let Some(view) = weak.upgrade() {
-                        view.update(cx, |view, cx| {
-                            if view.selected.as_ref().is_some_and(|id| ids.contains(id)) {
-                                view.selected = None;
-                            }
-                            view.selection.clear();
-                            view.selecting = false;
-                            cx.notify();
-                        });
-                    }
-                    true
-                })
-        });
-    }
-
-    /// Add a game to a collection (memory + DB).
     pub(super) fn add_game_to_collection(
         &mut self,
         game_id: String,

@@ -6,7 +6,16 @@
 use sqlx::Row;
 use sqlx::sqlite::SqlitePool;
 
-use crate::db::Collection;
+/// A user-defined collection (vnite `gameCollectionDoc`: id, name, manual
+/// order and the wall sort mode chosen for it).
+#[derive(Debug, Clone)]
+pub struct Collection {
+    pub id: String,
+    pub name: String,
+    pub sort: i64,
+    pub sort_by: String,
+    pub nav_sort: i64,
+}
 
 fn row_to_collection(row: &sqlx::sqlite::SqliteRow) -> Collection {
     Collection {
@@ -182,4 +191,66 @@ pub async fn load_memberships(pool: &SqlitePool) -> Result<Vec<(String, String)>
             )
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sqlx::sqlite::SqlitePoolOptions;
+
+    async fn mem_pool() -> SqlitePool {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::query(
+            "CREATE TABLE collections (id TEXT PRIMARY KEY, name TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0, sort_by TEXT NOT NULL DEFAULT 'name', nav_sort INTEGER NOT NULL DEFAULT 0)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "CREATE TABLE game_collections (game_id TEXT NOT NULL, collection_id TEXT NOT NULL, PRIMARY KEY (game_id, collection_id))",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        pool
+    }
+
+    #[test]
+    fn collection_crud_and_membership() {
+        crate::runtime::block_on(async {
+            let pool = mem_pool().await;
+            let c1 = create_collection(&pool, "Favorites").await.unwrap();
+            let c2 = create_collection(&pool, "Backlog").await.unwrap();
+            assert_ne!(c1.id, c2.id);
+
+            add_game_to_collection(&pool, "g1", &c1.id).await.unwrap();
+            add_game_to_collection(&pool, "g1", &c2.id).await.unwrap();
+            // Duplicate membership is ignored.
+            add_game_to_collection(&pool, "g1", &c1.id).await.unwrap();
+            assert_eq!(load_memberships(&pool).await.unwrap().len(), 2);
+
+            rename_collection(&pool, &c1.id, "Favs").await.unwrap();
+            let loaded = load_collections(&pool).await.unwrap();
+            assert_eq!(loaded[0].name, "Favs");
+
+            set_collection_sort(&pool, &c1.id, "playtime")
+                .await
+                .unwrap();
+            let loaded = load_collections(&pool).await.unwrap();
+            assert_eq!(loaded[0].sort_by, "playtime");
+
+            remove_game_from_collection(&pool, "g1", &c1.id)
+                .await
+                .unwrap();
+            assert_eq!(load_memberships(&pool).await.unwrap().len(), 1);
+
+            delete_collection(&pool, &c2.id).await.unwrap();
+            assert_eq!(load_memberships(&pool).await.unwrap().len(), 0);
+            assert_eq!(load_collections(&pool).await.unwrap().len(), 1);
+        });
+    }
 }

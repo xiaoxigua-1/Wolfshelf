@@ -235,7 +235,6 @@ impl LibraryView {
         let weak_all = cx.entity().downgrade();
         let weak_none = cx.entity().downgrade();
         let weak_reload = cx.entity().downgrade();
-        let weak_delete = cx.entity().downgrade();
         let weak_cancel = cx.entity().downgrade();
 
         h_flex()
@@ -286,17 +285,6 @@ impl LibraryView {
                     }),
             )
             .child(add_menu)
-            .child(
-                Button::new("batch-delete")
-                    .danger()
-                    .label(t!("common.delete"))
-                    .disabled(count == 0)
-                    .on_click(move |_, window, cx| {
-                        if let Some(view) = weak_delete.upgrade() {
-                            view.update(cx, |view, cx| view.confirm_delete_selected(window, cx));
-                        }
-                    }),
-            )
             .child(
                 Button::new("batch-cancel")
                     .ghost()

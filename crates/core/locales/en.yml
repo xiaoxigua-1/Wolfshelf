@@ -23,10 +23,6 @@ common.retry: "Retry"
 common.save: "Save"
 common.search: "Search"
 
-delete.title: "Delete “%{title}”?"
-delete.description: "This removes the game and its play history from your library."
-batch_delete.title: "Delete %{count} games?"
-batch_delete.desc: "This removes the selected games and their play history."
 
 filter.all: "All games"
 filter.developer: "Developer"

@@ -23,10 +23,6 @@ common.retry: "重试"
 common.save: "保存"
 common.search: "搜索"
 
-delete.title: "删除“%{title}”？"
-delete.description: "这会将该游戏及其游玩记录从游戏库中移除。"
-batch_delete.title: "删除 %{count} 个游戏？"
-batch_delete.desc: "这会移除所选游戏及其游玩记录。"
 
 filter.all: "所有游戏"
 filter.developer: "开发商"

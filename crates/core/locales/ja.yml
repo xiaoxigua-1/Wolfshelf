@@ -23,10 +23,6 @@ common.retry: "再試行"
 common.save: "保存"
 common.search: "検索"
 
-delete.title: "「%{title}」を削除しますか？"
-delete.description: "このゲームとプレイ履歴をライブラリから削除します。"
-batch_delete.title: "%{count} 件のゲームを削除しますか？"
-batch_delete.desc: "選択したゲームとプレイ履歴を削除します。"
 
 filter.all: "すべてのゲーム"
 filter.developer: "開発元"

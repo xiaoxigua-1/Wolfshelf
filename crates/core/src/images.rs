@@ -32,43 +32,12 @@ pub fn banner_path_for(game: &crate::data::Game) -> Option<PathBuf> {
 /// extensions. Used as a fallback when the stored `cover_path` is empty (e.g.
 /// a metadata refresh cleared it) but the file is still on disk.
 pub fn cached_cover_for(id: &str) -> Option<String> {
-    cached_with_migration(&safe_name(id), &legacy_safe_name(id))
+    probe_cached(&safe_name(id))
 }
 
 /// Same as [`cached_cover_for`] but for the wide banner/hero image.
 pub fn cached_banner_for(id: &str) -> Option<String> {
-    cached_with_migration(
-        &format!("{}_banner", safe_name(id)),
-        &format!("{}_banner", legacy_safe_name(id)),
-    )
-}
-
-/// Return the cached file for `stem`, migrating a legacy-named file (from
-/// before non-ASCII ids got a hash suffix) to the new name on first access.
-fn cached_with_migration(stem: &str, legacy: &str) -> Option<String> {
-    if let Some(path) = probe_cached(stem) {
-        return Some(path);
-    }
-    if stem == legacy {
-        return None;
-    }
-    let dir = covers_dir();
-    for ext in ["webp", "jpg", "jpeg", "png", "gif"] {
-        let old = dir.join(format!("{legacy}.{ext}"));
-        if old.exists() {
-            let new = dir.join(format!("{stem}.{ext}"));
-            if std::fs::rename(&old, &new).is_ok() {
-                log::debug!(
-                    "migrated image cache {} -> {}",
-                    old.display(),
-                    new.display()
-                );
-                return Some(new.to_string_lossy().into_owned());
-            }
-            return Some(old.to_string_lossy().into_owned());
-        }
-    }
-    None
+    probe_cached(&format!("{}_banner", safe_name(id)))
 }
 
 fn probe_cached(stem: &str) -> Option<String> {
@@ -101,19 +70,6 @@ fn safe_name(id: &str) -> String {
         out.push_str(&crate::util::short_hash(id));
     }
     out
-}
-
-/// Old (pre-hash) filename sanitizer, kept so cached files can be migrated.
-fn legacy_safe_name(id: &str) -> String {
-    id.chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect()
 }
 
 /// Pick an image extension from the URL (default jpg).
