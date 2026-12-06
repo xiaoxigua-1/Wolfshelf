@@ -289,3 +289,9 @@ admin.wolf.empty_apps: "アプリがありません"
 admin.wolf.empty_lobbies: "実行中のロビーはありません"
 admin.wolf.empty_sessions: "アクティブなセッションはありません"
 properties.saved: "保存しました"
+
+library.reload: "ライブラリを再読み込み"
+library.reloaded: "管理アプリから %{count} 件のゲームを再読み込みしました"
+library.reload_desc: "管理アプリが保存したゲームライブラリを読み直します"
+
+admin.games.menu: "その他の操作"

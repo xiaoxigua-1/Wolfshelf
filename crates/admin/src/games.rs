@@ -1,10 +1,13 @@
 //! Game library management table.
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::{
     ActiveTheme, StyledExt,
     button::{Button, ButtonVariants as _},
-    h_flex, v_flex,
+    h_flex,
+    menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
+    v_flex,
 };
 use gpui_kit::{prelude::FluentBuilder as _, *};
 use rust_i18n::t;
@@ -56,17 +59,96 @@ impl GamesView {
         cell
     }
 
+    /// Shared menu used by the row's context menu and the "⋯" button.
+    fn game_menu(
+        menu: PopupMenu,
+        _window: &mut Window,
+        _cx: &mut Context<PopupMenu>,
+        id: String,
+        weak: WeakEntity<Self>,
+    ) -> PopupMenu {
+        let id_edit = id.clone();
+        let edit_weak = weak.clone();
+        let menu = menu.item(PopupMenuItem::new(t!("admin.games.edit")).on_click(
+            move |_, window, cx| {
+                if let Some(view) = edit_weak.upgrade() {
+                    let id = id_edit.clone();
+                    view.update(cx, |view, cx| {
+                        view.selected = Some(id.clone());
+                        cx.notify();
+                    });
+                    super::manage::properties::prompt_properties(id, window, cx);
+                }
+            },
+        ));
+
+        let id_refresh = id.clone();
+        let refresh_weak = weak.clone();
+        let menu = menu.item(PopupMenuItem::new(t!("admin.games.refresh")).on_click(
+            move |_, window, cx| {
+                if let Some(view) = refresh_weak.upgrade() {
+                    view.update(cx, |view, cx| view.refresh(id_refresh.clone(), window, cx));
+                }
+            },
+        ));
+
+        let id_delete = id.clone();
+        let delete_weak = weak;
+        menu.separator()
+            .item(
+                PopupMenuItem::new(t!("admin.games.delete")).on_click(move |_, _, cx| {
+                    if let Some(view) = delete_weak.upgrade() {
+                        let id = id_delete.clone();
+                        view.update(cx, |view, cx| view.delete(id, cx));
+                    }
+                }),
+            )
+    }
+
+    fn refresh(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(game) = data::GameLibrary::game(cx, &id) else {
+            return;
+        };
+        let handle = window.window_handle();
+        cx.spawn(async move |_, cx| {
+            let updated = cx
+                .background_spawn(async move {
+                    wolfshelf_core::runtime::block_on(wolfshelf_core::ops::refresh_metadata(&game))
+                })
+                .await;
+            let _ = cx.update_window(handle, move |_, window, cx| match updated {
+                Ok(game) => {
+                    let mut library = AdminLibrary::load();
+                    library.upsert(&game);
+                    library.save();
+                    data::GameLibrary::replace(cx, game);
+                    window.push_notification(t!("properties.saved"), cx);
+                }
+                Err(err) => {
+                    log::warn!("metadata refresh failed for {id}: {err}");
+                    window.push_notification(
+                        t!("notification.refresh_failed", error = err).to_string(),
+                        cx,
+                    );
+                }
+            });
+        })
+        .detach();
+    }
+
     fn row(&self, game: &Game, cx: &mut Context<Self>) -> AnyElement {
         let is_selected = self.selected.as_deref() == Some(game.id.as_str());
-        let id_edit = game.id.clone();
-        let id_del = game.id.clone();
+        let weak = cx.entity().downgrade();
+        let id_menu = game.id.clone();
+        let id_context = game.id.clone();
+        let context_weak = cx.entity().downgrade();
         let proton = if game.proton_version.trim().is_empty() {
             "UMU-Proton".to_string()
         } else {
             game.proton_version.clone()
         };
 
-        h_flex()
+        let row = h_flex()
             .id(SharedString::from(format!("admin-game-{}", game.id)))
             .w_full()
             .items_center()
@@ -115,27 +197,21 @@ impl GamesView {
                             .child(proton),
                     ),
             )
-            .child(
-                Button::new(SharedString::from(format!("admin-edit-{}", game.id)))
+            .child({
+                let menu_weak = weak.clone();
+                let menu_id = id_menu.clone();
+                Button::new(SharedString::from(format!("admin-menu-{}", game.id)))
                     .ghost()
                     .icon(IconName::Ellipsis)
-                    .tooltip(t!("admin.games.edit"))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.selected = Some(id_edit.clone());
-                        super::manage::properties::prompt_properties(id_edit.clone(), window, cx);
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new(SharedString::from(format!("admin-del-{}", game.id)))
-                    .ghost()
-                    .icon(IconName::Close)
-                    .tooltip(t!("admin.games.delete"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.delete(id_del.clone(), cx);
-                    })),
-            )
-            .into_any_element()
+                    .tooltip(t!("admin.games.menu"))
+                    .dropdown_menu(move |menu, window, cx| {
+                        Self::game_menu(menu, window, cx, menu_id.clone(), menu_weak.clone())
+                    })
+            })
+            .context_menu(move |menu, window, cx| {
+                Self::game_menu(menu, window, cx, id_context.clone(), context_weak.clone())
+            });
+        row.into_any_element()
     }
 }
 
@@ -168,7 +244,7 @@ impl Render for GamesView {
             .child(self.header_cell(t!("admin.games.col_name").to_string(), None, cx))
             .child(self.header_cell(t!("admin.games.col_dir").to_string(), None, cx))
             .child(self.header_cell(t!("admin.games.col_proton").to_string(), Some(96.0), cx))
-            .child(div().w(px(72.0)).flex_shrink_0());
+            .child(div().w(px(36.0)).flex_shrink_0());
 
         let handle = window.window_handle();
         let focus = cx.focus_handle();

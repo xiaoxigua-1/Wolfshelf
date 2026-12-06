@@ -234,7 +234,7 @@ impl LibraryView {
             });
         let weak_all = cx.entity().downgrade();
         let weak_none = cx.entity().downgrade();
-        let weak_refresh = cx.entity().downgrade();
+        let weak_reload = cx.entity().downgrade();
         let weak_delete = cx.entity().downgrade();
         let weak_cancel = cx.entity().downgrade();
 
@@ -275,13 +275,13 @@ impl LibraryView {
             )
             .child(div().flex_1())
             .child(
-                Button::new("batch-refresh")
+                Button::new("reload-library")
                     .ghost()
-                    .label(t!("metadata.refresh"))
-                    .disabled(count == 0)
-                    .on_click(move |_, _, cx| {
-                        if let Some(view) = weak_refresh.upgrade() {
-                            view.update(cx, |view, cx| view.select_all_visible(cx));
+                    .label(t!("library.reload"))
+                    .tooltip(t!("library.reload_desc").to_string())
+                    .on_click(move |_, window, cx| {
+                        if weak_reload.upgrade().is_some() {
+                            crate::shell::reload_library(window, cx);
                         }
                     }),
             )

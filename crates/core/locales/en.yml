@@ -289,3 +289,9 @@ admin.wolf.empty_apps: "No apps configured"
 admin.wolf.empty_lobbies: "No running lobbies"
 admin.wolf.empty_sessions: "No active sessions"
 properties.saved: "Saved"
+
+library.reload: "Reload library"
+library.reloaded: "Reloaded %{count} games from the admin library"
+library.reload_desc: "Re-read the game library saved by the admin app"
+
+admin.games.menu: "More actions"

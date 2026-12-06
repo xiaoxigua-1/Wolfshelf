@@ -20,13 +20,6 @@ pub struct DeleteGame {
     pub id: String,
 }
 
-/// Carries the target game id so any menu can request a metadata refresh.
-#[derive(Clone, PartialEq, Debug, serde::Deserialize, gpui_kit::Action)]
-#[action(namespace = wolfshelf, no_json)]
-pub struct RefreshGame {
-    pub id: String,
-}
-
 /// Open a confirmation dialog; on confirm, delete the game from the DB and the
 /// in-memory library. Used by the library context menu and the detail menu.
 pub fn confirm_delete_game(id: String, title: String, window: &mut Window, cx: &mut App) {
@@ -49,119 +42,32 @@ pub fn confirm_delete_game(id: String, title: String, window: &mut Window, cx: &
     });
 }
 
-/// Re-scrape metadata for an existing game, update the DB row, and replace the
-/// in-memory entry. Uses the game's `source` (DLsite/etc.) and its id/name.
-pub fn refresh_game_metadata(id: String, window: &mut Window, cx: &mut App) {
-    let Some(game) = cx
-        .global::<wolfshelf_core::data::GameLibrary>()
-        .games
-        .iter()
-        .find(|g| g.id == id)
-        .cloned()
-    else {
-        return;
-    };
-    let source = if game.source.is_empty() {
-        "DLsite".to_string()
-    } else {
-        game.source.clone()
-    };
-    let query = game.id.clone();
-    log::info!("refreshing metadata for {} ({source})", game.id);
-    let settings = wolfshelf_core::settings::AdminSettings::load();
-    let client_settings = wolfshelf_core::settings::Settings::load();
-    let token = Some(settings.bangumi_token.clone()).filter(|t| !t.is_empty());
-    let locale = wolfshelf_core::scraper::dlsite::Locale::from_language(&client_settings.language);
-    let handle = window.window_handle();
-    // Start from the existing entry so refresh only replaces metadata fields and
-    // keeps user-owned state (playtime, score, status, dir, cover).
-    let base = game.clone();
-
-    cx.spawn(async move |cx| {
-        let updated = cx
-            .background_spawn(async move {
-                wolfshelf_core::runtime::block_on(async {
-                    let meta = match wolfshelf_core::scraper::fetch_metadata(
-                        &source,
-                        &query,
-                        token.clone(),
-                        locale,
-                    )
-                    .await
-                    {
-                        Ok(Some(meta)) => meta,
-                        Ok(None) => return Err("no metadata found".to_string()),
-                        Err(err) => return Err(err.to_string()),
-                    };
-                    let mut game = base;
-                    game.title = meta.name.clone();
-                    game.original_name = meta.original_name.clone();
-                    game.developer = meta.developers.first().cloned().unwrap_or_default();
-                    game.release_date = meta.release_date.clone();
-                    game.description =
-                        wolfshelf_core::scraper::common::strip_html(&meta.description);
-                    if !meta.tags.is_empty() {
-                        game.tags = meta.tags.iter().take(16).cloned().collect();
-                    }
-                    // Refresh the cover if it is missing or the cached file is gone.
-                    let cover_missing = game.cover_path.is_empty()
-                        || !std::path::Path::new(&game.cover_path).exists();
-                    if cover_missing
-                        && let Ok(url) = wolfshelf_core::scraper::fetch_cover(
-                            &source,
-                            &game.id,
-                            token.clone(),
-                            locale,
-                        )
-                        .await
-                        && let Some(path) =
-                            wolfshelf_core::images::download_cover(&url, &game.id).await
-                    {
-                        game.cover_path = path;
-                    }
-                    // Wide hero/banner from the first sample screenshot, if missing.
-                    let banner_missing = game.banner_path.is_empty()
-                        || !std::path::Path::new(&game.banner_path).exists();
-                    if banner_missing
-                        && let Ok(url) =
-                            wolfshelf_core::scraper::fetch_banner(&source, &game.id, token, locale)
-                                .await
-                        && let Some(path) =
-                            wolfshelf_core::images::download_banner(&url, &game.id).await
-                    {
-                        game.banner_path = path;
-                    }
-                    // Game definitions are written by the admin GUI. Refresh
-                    // only updates this app's in-memory copy.
-                    Ok(game)
-                })
-            })
-            .await;
-        let _ = cx.update_window(handle, move |_, window, cx| match updated {
-            Ok(game) => {
-                let title = game.title.clone();
-                let id = game.id.clone();
-                let store = cx.global_mut::<wolfshelf_core::data::GameLibrary>();
-                if let Some(existing) = store.games.iter_mut().find(|g| g.id == id) {
-                    *existing = game;
-                }
-                cx.refresh_windows();
-                log::info!("refreshed metadata for {title} (cover/banner updated)");
-                window.push_notification(
-                    t!("notification.metadata_refreshed", title = title).to_string(),
-                    cx,
-                );
+/// Reload the game library from the admin app's TOML file and re-apply this
+/// app's own play state. Metadata editing/refreshing happens in the admin app.
+pub fn reload_library(window: &mut Window, cx: &mut App) {
+    let mut games = wolfshelf_core::admin_store::AdminLibrary::load().games();
+    let client_pool = wolfshelf_core::db::client_pool(cx);
+    let play_states =
+        wolfshelf_core::runtime::block_on(wolfshelf_core::db::load_play_states(&client_pool))
+            .unwrap_or_default();
+    for game in games.iter_mut() {
+        if let Some(state) = play_states.get(&game.id) {
+            game.playtime_hours = state.playtime_secs as f64 / 3600.0;
+            game.last_played = state.last_played.clone();
+            if let Some(status) = state.status {
+                game.status = status;
             }
-            Err(err) => {
-                log::warn!("metadata refresh failed for {id}: {err}");
-                window.push_notification(
-                    t!("notification.refresh_failed", error = err).to_string(),
-                    cx,
-                );
-            }
-        });
-    })
-    .detach();
+        }
+    }
+    let count = games.len();
+    let store = cx.global_mut::<wolfshelf_core::data::GameLibrary>();
+    store.games = games;
+    // Drop membership entries for games that no longer exist.
+    let ids: std::collections::HashSet<String> = store.games.iter().map(|g| g.id.clone()).collect();
+    store.membership.retain(|id, _| ids.contains(id));
+    cx.refresh_windows();
+    log::info!("reloaded library from admin TOML: {count} games");
+    window.push_notification(t!("library.reloaded", count = count).to_string(), cx);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -524,9 +430,6 @@ impl Render for WolfshelfApp {
         div()
             .id("wolfshelf-root")
             .track_focus(&self.focus_handle)
-            .on_action(cx.listener(|_, action: &RefreshGame, window, cx| {
-                refresh_game_metadata(action.id.clone(), window, cx);
-            }))
             .on_action(cx.listener(|_, action: &DeleteGame, window, cx| {
                 let id = action.id.clone();
                 let title = cx

@@ -289,3 +289,9 @@ admin.wolf.empty_apps: "尚未設定應用程式"
 admin.wolf.empty_lobbies: "沒有執行中的 Lobby"
 admin.wolf.empty_sessions: "沒有進行中的工作階段"
 properties.saved: "已儲存"
+
+library.reload: "重新載入遊戲庫"
+library.reloaded: "已從管理端重新載入 %{count} 個遊戲"
+library.reload_desc: "重新讀取管理端儲存的遊戲庫"
+
+admin.games.menu: "更多操作"

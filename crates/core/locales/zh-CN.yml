@@ -289,3 +289,9 @@ admin.wolf.empty_apps: "尚未配置应用"
 admin.wolf.empty_lobbies: "没有运行中的 Lobby"
 admin.wolf.empty_sessions: "没有活跃会话"
 properties.saved: "已保存"
+
+library.reload: "重新加载游戏库"
+library.reloaded: "已从管理端重新加载 %{count} 个游戏"
+library.reload_desc: "重新读取管理端保存的游戏库"
+
+admin.games.menu: "更多操作"
