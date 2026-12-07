@@ -1,16 +1,26 @@
 # Wolfshelf app image
 
-A multi-stage image that builds the Wolfshelf GUI (`crates/app`) and packages
-the compiled binary into the [Games on Whales](https://github.com/games-on-whales/wolf)
-base image, where it runs as the streaming app entrypoint.
+A multi-stage image that builds one of the two Wolfshelf GUIs and packages the
+compiled binary into the [Games on Whales](https://github.com/games-on-whales/wolf)
+base image, where it runs as the streaming app entrypoint. The `APP` build arg
+selects which one:
+
+| `APP`         | Source          | Binary                  |
+| ------------- | --------------- | ----------------------- |
+| `client` (default) | `crates/client` | `wolfshelf`        |
+| `admin`       | `crates/admin`  | `wolfshelf-admin`        |
+
+The admin build additionally installs and starts `xdg-desktop-portal` /
+`xdg-desktop-portal-gtk` for its file picker; the client build does not need
+them.
 
 The build has two stages:
 
 1. **builder** — installs the Rust toolchain inside the same base image and runs
-   `cargo build --release --locked -p wolfshelf`.
-2. **runtime** — the Wolf base image with Mesa / xdg-desktop-portal set up, plus
-   the binary copied to `/usr/local/bin/wolfshelf`. `scripts/startup-app.sh`
-   launches it.
+   `cargo build --release --locked -p wolfshelf-${APP}`.
+2. **runtime** — the Wolf base image with Mesa set up (plus the portal packages
+   for `APP=admin`), with the binary copied to `/usr/local/bin/wolfshelf-app`.
+   `scripts/startup-app.sh` launches it.
 
 ## Prerequisites
 
@@ -26,13 +36,18 @@ The build has two stages:
 Run from the repository root:
 
 ```bash
-docker build -f docker/app/Dockerfile -t wolfshelf-app:latest .
+# Client GUI (default)
+docker build -f docker/app/Dockerfile -t wolfshelf-client:latest .
+
+# Admin GUI (adds the xdg-desktop-portal file picker)
+docker build -f docker/app/Dockerfile --build-arg APP=admin -t wolfshelf-admin:latest .
 ```
 
 With Podman:
 
 ```bash
-podman build -f docker/app/Dockerfile -t wolfshelf-app:latest .
+podman build -f docker/app/Dockerfile -t wolfshelf-client:latest .
+podman build -f docker/app/Dockerfile --build-arg APP=admin -t wolfshelf-admin:latest .
 ```
 
 Override the base image (use any tag that exists on GHCR):
@@ -40,7 +55,7 @@ Override the base image (use any tag that exists on GHCR):
 ```bash
 docker build -f docker/app/Dockerfile \
   --build-arg BASE_IMAGE=ghcr.io/games-on-whales/base:edge \
-  -t wolfshelf-app:latest .
+  -t wolfshelf-client:latest .
 ```
 
 The build relies on the repository's `.dockerignore`, which keeps the large
@@ -50,8 +65,8 @@ The build relies on the repository's `.dockerignore`, which keeps the large
 
 The image is a **docker runner image**: it is what Wolf starts inside a stream
 session. Point Wolfshelf at it under **Settings → Wolf → Launch image**
-(`wolfshelf-app:latest`, or a registry path such as
-`ghcr.io/<you>/wolfshelf-app:latest`). When you start a game, Wolfshelf calls
+(`wolfshelf-client:latest`, or a registry path such as
+`ghcr.io/<you>/wolfshelf-client:latest`). When you start a game, Wolfshelf calls
 Wolf's `POST /api/v1/runners/start` with this image.
 
 Notes:
@@ -71,6 +86,12 @@ session, so you can try the GUI locally without a Wolf server.
 
 ```bash
 podman-compose -f docker/app/podman-compose.yml up --build
+```
+
+Set `WOLFSHELF_APP=admin` to build/run the admin GUI instead of the client:
+
+```bash
+WOLFSHELF_APP=admin podman-compose -f docker/app/podman-compose.yml up --build
 ```
 
 `podman-compose.yml` uses Podman's `group_add: keep-groups` so the container
@@ -114,8 +135,8 @@ docker compose -f docker/app/docker-compose.yml down
 | `podman-compose.yml`          | Local (no Wolf) test setup for Podman                |
 | `docker-compose.yml`          | Local (no Wolf) test setup for Docker                |
 | `scripts/startup.sh`          | Wolf entrypoint; delegates to `startup-app.sh`       |
-| `scripts/startup-app.sh`      | Launches `wolfshelf` via the launcher                |
-| `scripts/launch-comp.sh`      | `launcher()` helper: D-Bus session + xdg-desktop-portal |
+| `scripts/startup-app.sh`      | Launches `wolfshelf-app` via the launcher            |
+| `scripts/launch-comp.sh`      | `launcher()` helper: D-Bus session; portal for `APP=admin` |
 
 ## Troubleshooting
 

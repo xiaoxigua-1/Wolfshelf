@@ -3,14 +3,15 @@
 # Multi-stage build for the Wolfshelf GUI.
 #
 # Build with the repository root as the build context so the workspace sources
-# are available:
+# are available. `APP` selects which GUI is compiled and packaged:
 #
-#   docker build -f docker/app/Dockerfile -t wolfshelf-app .
+#   docker build -f docker/app/Dockerfile --build-arg APP=client -t wolfshelf-client .
+#   docker build -f docker/app/Dockerfile --build-arg APP=admin  -t wolfshelf-admin .
 #
 ARG BASE_IMAGE=ghcr.io/games-on-whales/base:edge
 
 #################################
-# Build stage: compile the GUI app (crates/app)
+# Build stage: compile the selected GUI (crates/client or crates/admin)
 #################################
 # The builder uses the same base image as the runtime so the resulting binary
 # links against the exact same libraries that are present at runtime.
@@ -40,7 +41,17 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
-RUN cargo build --release --locked -p wolfshelf-client -p wolfshelf-admin
+
+ARG APP=client
+# Build only the selected GUI, then stage it under a fixed name so the runtime
+# stage does not need to know which package produced it.
+RUN set -eux; \
+    cargo build --release --locked -p "wolfshelf-${APP}"; \
+    if [ "${APP}" = "admin" ]; then \
+        cp target/release/wolfshelf-admin /opt/wolfshelf-app; \
+    else \
+        cp target/release/wolfshelf /opt/wolfshelf-app; \
+    fi
 
 #################################
 # Runtime stage
@@ -60,9 +71,10 @@ ENV DEBIAN_FRONTEND=noninteractive
 #   libxkbcommon0 libwayland-client0 libfontconfig1 fontconfig
 # Fonts (CJK):
 #   fonts-noto-cjk
-# File picker (xdg-desktop-portal):
+# D-Bus session bus (both apps run under dbus-run-session):
+#   dbus dbus-user-session
+# File picker (admin app only, it has file dialogs):
 #   xdg-desktop-portal xdg-desktop-portal-gtk
-#   dbus dbus-user-session              -> the portal needs a D-Bus session bus
 #   adwaita-icon-theme shared-mime-info -> GTK dialog icons and mime types
 ARG REQUIRED_PACKAGES="\
     mesa-vulkan-drivers libvulkan1 libgbm1 libegl1 libgles2 libgl1-mesa-dri \
@@ -70,8 +82,10 @@ ARG REQUIRED_PACKAGES="\
     libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libxcb1 \
     libfontconfig1 \
     fontconfig fonts-noto-cjk \
-    xdg-desktop-portal xdg-desktop-portal-gtk \
     dbus dbus-user-session \
+    "
+ARG PORTAL_PACKAGES="\
+    xdg-desktop-portal xdg-desktop-portal-gtk \
     adwaita-icon-theme shared-mime-info \
     "
 
@@ -80,11 +94,14 @@ ARG REQUIRED_PACKAGES="\
 #   RUN apt-get update -y && \
 #       apt-get install -y --no-install-recommends $REQUIRED_PACKAGES && \
 #       rm -rf /var/lib/apt/lists/*
+ARG APP=client
 RUN apt-get update -y && \
     apt-get install -y --no-install-recommends software-properties-common && \
     add-apt-repository -y ppa:kisak/kisak-mesa && \
     apt-get update -y && \
-    apt-get install -y --no-install-recommends $REQUIRED_PACKAGES && \
+    PACKAGES="$REQUIRED_PACKAGES"; \
+    if [ "$APP" = "admin" ]; then PACKAGES="$PACKAGES $PORTAL_PACKAGES"; fi; \
+    apt-get install -y --no-install-recommends $PACKAGES && \
     apt-get remove -y --purge software-properties-common && \
     apt-get autoremove -y && \
     rm -f /etc/apt/sources.list.d/kisak-ubuntu-kisak-mesa-*.sources && \
@@ -95,26 +112,27 @@ RUN apt-get update -y && \
 #################################
 # Without a full desktop environment, explicitly select the GTK backend so the
 # file picker works.
-RUN mkdir -p /usr/share/xdg-desktop-portal && \
-    printf '[preferred]\ndefault=gtk\n' > /usr/share/xdg-desktop-portal/portals.conf
+RUN if [ "$APP" = "admin" ]; then \
+        mkdir -p /usr/share/xdg-desktop-portal && \
+        printf '[preferred]\ndefault=gtk\n' > /usr/share/xdg-desktop-portal/portals.conf; \
+    fi
 
 ENV XDG_CURRENT_DESKTOP=GNOME
 
 # C.UTF-8 is sufficient; the locales package is not required.
 ENV LANG=C.UTF-8
 
-# gamescope is installed under /usr/games.
-ENV PATH="/usr/games/:${PATH}"
-
 # The app container runs as root; the game library is a separate bind mount.
 ENV PUID=0 \
     PGID=0 \
     UNAME="root"
 
+# Tells the launcher whether to start the xdg-desktop-portal services.
+ENV WOLFSHELF_APP=${APP}
+
 #################################
 # Startup scripts and the app binary
 #################################
-COPY --chmod=755 docker/app/scripts/init-gamescope.sh /etc/cont-init.d/init-gamescope.sh
 COPY --chmod=755 docker/app/scripts/launch-comp.sh /opt/gow/launch-comp.sh
 COPY --chmod=755 docker/app/scripts/startup.sh /opt/gow/startup.sh
 COPY --chmod=755 docker/app/scripts/startup-app.sh /opt/gow/startup-app.sh
@@ -122,9 +140,8 @@ COPY docker/app/config /opt/gow/config
 
 COPY docker/app/overlay /
 
-# The GPUI app binary produced by the build stage.
-COPY --from=builder /src/target/release/wolfshelf /usr/local/bin/wolfshelf
-COPY --from=builder /src/target/release/wolfshelf-admin /usr/local/bin/wolfshelf-admin
+# The selected GPUI binary produced by the build stage.
+COPY --from=builder /opt/wolfshelf-app /usr/local/bin/wolfshelf-app
 
 # Default working directory is the 'retro' user's home.
 WORKDIR ${HOME}
