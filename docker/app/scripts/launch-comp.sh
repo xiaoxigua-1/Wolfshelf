@@ -14,6 +14,10 @@ function launcher() {
   gow_log "[exec] Starting: $*"
 
   exec dbus-run-session -- bash -c '
-    exec /opt/gow/gamescope-launcher.sh "$@"
+    dbus-update-activation-environment \
+    WAYLAND_DISPLAY DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP
+    /usr/libexec/xdg-desktop-portal-gtk &
+    /usr/libexec/xdg-desktop-portal &
+    exec "$@"
   ' bash "$@"
 }

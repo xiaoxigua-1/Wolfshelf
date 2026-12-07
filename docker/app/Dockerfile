@@ -69,7 +69,6 @@ ARG REQUIRED_PACKAGES="\
     libnvidia-egl-wayland1 libnvidia-egl-gbm1 \
     libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libxcb1 \
     libfontconfig1 \
-    gamescope matchbox-window-manager \
     fontconfig fonts-noto-cjk \
     xdg-desktop-portal xdg-desktop-portal-gtk \
     dbus dbus-user-session \
@@ -117,7 +116,6 @@ ENV PUID=0 \
 #################################
 COPY --chmod=755 docker/app/scripts/init-gamescope.sh /etc/cont-init.d/init-gamescope.sh
 COPY --chmod=755 docker/app/scripts/launch-comp.sh /opt/gow/launch-comp.sh
-COPY --chmod=755 docker/app/scripts/gamescope-launcher.sh /opt/gow/gamescope-launcher.sh
 COPY --chmod=755 docker/app/scripts/startup.sh /opt/gow/startup.sh
 COPY --chmod=755 docker/app/scripts/startup-app.sh /opt/gow/startup-app.sh
 COPY docker/app/config /opt/gow/config
