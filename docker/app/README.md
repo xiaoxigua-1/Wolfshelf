@@ -64,7 +64,8 @@ The build relies on the repository's `.dockerignore`, which keeps the large
 ## Using the image with Wolf
 
 The image is a **docker runner image**: it is what Wolf starts inside a stream
-session. Point Wolfshelf at it under **Settings → Wolf → Launch image**
+session, so the container is created and managed by Wolf — do not launch it by
+hand. Point Wolfshelf at it under **Settings → Wolf → Launch image**
 (`wolfshelf-client:latest`, or a registry path such as
 `ghcr.io/<you>/wolfshelf-client:latest`). When you start a game, Wolfshelf calls
 Wolf's `POST /api/v1/runners/start` with this image.
@@ -76,26 +77,6 @@ Notes:
 - The app connects directly to Wolf's Wayland compositor; no X server,
   gamescope, or sway is started (see `scripts/launch-comp.sh`).
 - A game directory is mounted at `/games/<id>` by Wolfshelf when launching.
-
-## Local testing (without Wolf)
-
-Run the image directly against the host Wayland session to try the GUI without
-a Wolf server. No compose file is shipped; the equivalent command is:
-
-```bash
-podman run --rm -it \
-  --ipc=host --device /dev/dri \
-  --group-add keep-groups \
-  -e XDG_RUNTIME_DIR=/tmp -e XDG_SESSION_TYPE=wayland \
-  -e WAYLAND_DISPLAY="$WAYLAND_DISPLAY" \
-  -v "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY:/tmp/$WAYLAND_DISPLAY:rw" \
-  -v /tmp/wolfshelf-data:/home/retro/ \
-  wolfshelf-client:latest
-```
-
-For the admin GUI, build with `--build-arg APP=admin` first and use that tag.
-Requirements: a Wayland session (`XDG_RUNTIME_DIR` and `WAYLAND_DISPLAY`
-exported) and a GPU under `/dev/dri`.
 
 ## Layout
 
