@@ -79,61 +79,29 @@ Notes:
 
 ## Local testing (without Wolf)
 
-Two compose files run the image on your desktop, attached to the host Wayland
-session, so you can try the GUI locally without a Wolf server.
-
-### Podman
+Run the image directly against the host Wayland session to try the GUI without
+a Wolf server. No compose file is shipped; the equivalent command is:
 
 ```bash
-podman-compose -f docker/app/podman-compose.yml up --build
+podman run --rm -it \
+  --ipc=host --device /dev/dri \
+  --group-add keep-groups \
+  -e XDG_RUNTIME_DIR=/tmp -e XDG_SESSION_TYPE=wayland \
+  -e WAYLAND_DISPLAY="$WAYLAND_DISPLAY" \
+  -v "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY:/tmp/$WAYLAND_DISPLAY:rw" \
+  -v /tmp/wolfshelf-data:/home/retro/ \
+  wolfshelf-client:latest
 ```
 
-Set `WOLFSHELF_APP=admin` to build/run the admin GUI instead of the client:
-
-```bash
-WOLFSHELF_APP=admin podman-compose -f docker/app/podman-compose.yml up --build
-```
-
-`podman-compose.yml` uses Podman's `group_add: keep-groups` so the container
-keeps your host supplementary groups (needed to access `/dev/dri`), and
-bind-mounts the host `/dev` tree.
-
-### Docker
-
-```bash
-docker compose -f docker/app/docker-compose.yml up --build
-```
-
-`docker-compose.yml` runs with `cap_add: ALL` and `seccomp:unconfined`, and
-passes `/dev/dri` as a device instead of bind-mounting the whole `/dev`.
-
-### Common behaviour
-
-- Builds the image (`context: ../../`, `dockerfile: docker/app/Dockerfile`).
-- Mounts the host Wayland socket `${XDG_RUNTIME_DIR}/${WAYLAND_DISPLAY}` into the
-  container as `/tmp/${WAYLAND_DISPLAY}` and sets `XDG_RUNTIME_DIR=/tmp`.
-- Uses `ipc: host`.
-- Persists app data by bind-mounting host `/tmp/wolfshelf-data` onto the app's
-  home directory (`/home/retro`).
-
+For the admin GUI, build with `--build-arg APP=admin` first and use that tag.
 Requirements: a Wayland session (`XDG_RUNTIME_DIR` and `WAYLAND_DISPLAY`
 exported) and a GPU under `/dev/dri`.
-
-Stop and remove the container with the matching file:
-
-```bash
-podman-compose -f docker/app/podman-compose.yml down
-# or
-docker compose -f docker/app/docker-compose.yml down
-```
 
 ## Layout
 
 | File                          | Purpose                                              |
 | ----------------------------- | ---------------------------------------------------- |
 | `Dockerfile`                  | Multi-stage build and runtime setup                  |
-| `podman-compose.yml`          | Local (no Wolf) test setup for Podman                |
-| `docker-compose.yml`          | Local (no Wolf) test setup for Docker                |
 | `scripts/startup.sh`          | Wolf entrypoint; delegates to `startup-app.sh`       |
 | `scripts/startup-app.sh`      | Launches `wolfshelf-app` via the launcher            |
 | `scripts/launch-comp.sh`      | `launcher()` helper: D-Bus session; portal for `APP=admin` |
