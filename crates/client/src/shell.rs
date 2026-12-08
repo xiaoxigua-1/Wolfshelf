@@ -264,31 +264,25 @@ impl WolfshelfApp {
             .h(px(50.0))
             .flex_shrink_0()
             .items_center()
-            .justify_center()
             .px_3()
             .border_b_1()
             .border_color(cx.theme().border)
-            // Drag layer behind the controls (the buttons stay clickable above it).
+            // Controls stay in normal flow so they keep receiving clicks.
+            .child(left)
+            // Draggable spacer between the two control groups.
             .child(
                 div()
                     .id("titlebar-drag")
-                    .absolute()
-                    .inset_0()
+                    .flex_1()
+                    .h_full()
                     .on_mouse_down(MouseButton::Left, |_, window, _| {
                         window.start_window_move();
                     })
                     .on_double_click(|_, window, _| window.zoom_window()),
             )
-            // Left controls are anchored so the centred title is unaffected.
-            .child(left.absolute().left_3().top_0().h_full())
-            .child(div().text_base().font_semibold().child(t!("shell.title")))
             // Right side: theme toggle + close (styled like the user picker's).
             .child(
                 h_flex()
-                    .absolute()
-                    .right_3()
-                    .top_0()
-                    .h_full()
                     .items_center()
                     .gap_1()
                     .child(
@@ -324,6 +318,17 @@ impl WolfshelfApp {
                             .tooltip(t!("common.close"))
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(CloseApp))),
                     ),
+            )
+            // Centred title. No id/handlers, so it has no hitbox and clicks pass
+            // through to the controls underneath.
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(div().text_base().font_semibold().child(t!("shell.title"))),
             )
     }
 }
