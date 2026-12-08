@@ -16,8 +16,11 @@ them.
 
 The build has two stages:
 
-1. **builder** — installs the Rust toolchain inside the same base image and runs
-   `cargo build --release --locked -p wolfshelf-${APP}`.
+1. **builder** — installs the Rust toolchain inside the same base image and
+   compiles **both** GUIs in one cached layer
+   (`cargo build ... -p wolfshelf-client -p wolfshelf-admin`), then copies the
+   binary selected by `APP` under a fixed name. Switching `APP` therefore only
+   re-runs that tiny copy step, not the compile.
 2. **runtime** — the Wolf base image with Mesa set up (plus the portal packages
    for `APP=admin`), with the binary copied to `/usr/local/bin/wolfshelf-app`.
    `scripts/startup-app.sh` launches it.

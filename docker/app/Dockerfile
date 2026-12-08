@@ -42,17 +42,21 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 
+# Build BOTH GUIs in one layer. The expensive compile then does not depend on
+# APP, so building the client and the admin image from the same source tree
+# compiles once and only re-runs the small selection step below.
+RUN cargo build --release --locked -p wolfshelf-client -p wolfshelf-admin
+
+# Select the GUI *after* the build so switching APP never recompiles. The case
+# also rejects a mistyped APP instead of silently packaging the wrong binary,
+# and the fixed output name lets the runtime stage stay APP-agnostic.
 ARG APP=client
-# Build only the selected GUI, then stage it under a fixed name so the runtime
-# stage does not need to know which package produced it. The case also rejects
-# a mistyped APP early instead of silently packaging the wrong binary.
 RUN set -eux; \
     case "${APP}" in \
         client) BIN=wolfshelf ;; \
         admin) BIN=wolfshelf-admin ;; \
         *) echo "APP must be 'client' or 'admin' (got '${APP}')" >&2; exit 1 ;; \
     esac; \
-    cargo build --release --locked -p "wolfshelf-${APP}"; \
     test -x "target/release/${BIN}"; \
     cp "target/release/${BIN}" /opt/wolfshelf-app
 
