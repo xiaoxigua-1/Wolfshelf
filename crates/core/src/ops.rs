@@ -14,7 +14,22 @@ pub async fn refresh_metadata(game: &Game) -> Result<Game, String> {
     } else {
         game.source.clone()
     };
-    let query = game.id.clone();
+    refresh_metadata_with_source(game, &source).await
+}
+
+/// Re-scrape a game's metadata from a caller-chosen source.
+pub async fn refresh_metadata_with_source(game: &Game, source: &str) -> Result<Game, String> {
+    let source = if source.trim().is_empty() {
+        "DLsite".to_string()
+    } else {
+        source.to_string()
+    };
+    // Local entries carry a synthetic `local:<dir>` id; search by title there.
+    let query = if game.id.starts_with("local:") {
+        game.title.clone()
+    } else {
+        game.id.clone()
+    };
     let admin = AdminSettings::load();
     let token = Some(admin.bangumi_token.clone()).filter(|t| !t.is_empty());
     // Scraped metadata follows the admin app's language setting.
@@ -27,6 +42,7 @@ pub async fn refresh_metadata(game: &Game) -> Result<Game, String> {
         .ok_or_else(|| "no metadata found".to_string())?;
 
     let mut game = game.clone();
+    game.source = source.clone();
     game.title = meta.name.clone();
     game.original_name = meta.original_name.clone();
     game.developer = meta.developers.first().cloned().unwrap_or_default();

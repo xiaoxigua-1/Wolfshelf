@@ -187,42 +187,28 @@ impl GamesView {
                 return;
             }
             let settings = wolfshelf_core::settings::AdminSettings::load();
-            let source = if settings.default_source.trim().is_empty() {
+            let default_source = if settings.default_source.trim().is_empty() {
                 "DLsite".to_string()
             } else {
                 settings.default_source.clone()
             };
-            let token = Some(settings.bangumi_token.clone()).filter(|t| !t.is_empty());
-            let locale = crate::scraper::dlsite::Locale::from_language(&settings.scraper_language);
-            let game_id = format!("local:{dir_path}");
-            log::info!("adding game {name} from {exe_path} in {dir_path}");
-            let outcome = cx
-                .background_spawn(async move {
-                    crate::runtime::block_on(crate::manage::game_from_folder(
-                        &source, &name, game_id, dir_path, exe_path, token, locale,
-                    ))
-                })
-                .await;
-            let _ = cx.update_window(handle, move |_, window, cx| match outcome {
-                Ok(game) => {
-                    let name = game.title.clone();
-                    wolfshelf_core::admin_store::AdminLibrary::upsert(&game);
-                    if data::GameLibrary::add(cx, game) {
-                        window.push_notification(
-                            t!("notification.added", name = name).to_string(),
+            let _ = cx.update_window(handle, move |_, window, cx| {
+                crate::manage::pick_source::open(
+                    t!("admin.games.add_single"),
+                    &default_source,
+                    window,
+                    cx,
+                    move |source, window, cx| {
+                        add_picked_game(
+                            source,
+                            name.clone(),
+                            dir_path.clone(),
+                            exe_path.clone(),
+                            window,
                             cx,
-                        );
-                    } else {
-                        window.push_notification(
-                            t!("notification.already_added", name = name).to_string(),
-                            cx,
-                        );
-                    }
-                }
-                Err(err) => {
-                    log::error!("failed to add game: {err}");
-                    window.push_notification(err, cx);
-                }
+                        )
+                    },
+                );
             });
         })
         .detach();
@@ -599,4 +585,49 @@ impl Render for GamesView {
             )
             .track_focus(&focus)
     }
+}
+
+/// Add the game picked via the exe picker, scraping with `source`.
+fn add_picked_game(
+    source: String,
+    name: String,
+    dir_path: String,
+    exe_path: String,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let settings = wolfshelf_core::settings::AdminSettings::load();
+    let token = Some(settings.bangumi_token.clone()).filter(|t| !t.is_empty());
+    let locale = crate::scraper::dlsite::Locale::from_language(&settings.scraper_language);
+    let game_id = format!("local:{dir_path}");
+    log::info!("adding game {name} from {exe_path} in {dir_path} ({source})");
+    let handle = window.window_handle();
+    cx.spawn(async move |cx| {
+        let outcome = cx
+            .background_spawn(async move {
+                crate::runtime::block_on(crate::manage::game_from_folder(
+                    &source, &name, game_id, dir_path, exe_path, token, locale,
+                ))
+            })
+            .await;
+        let _ = cx.update_window(handle, move |_, window, cx| match outcome {
+            Ok(game) => {
+                let name = game.title.clone();
+                wolfshelf_core::admin_store::AdminLibrary::upsert(&game);
+                if data::GameLibrary::add(cx, game) {
+                    window.push_notification(t!("notification.added", name = name).to_string(), cx);
+                } else {
+                    window.push_notification(
+                        t!("notification.already_added", name = name).to_string(),
+                        cx,
+                    );
+                }
+            }
+            Err(err) => {
+                log::error!("failed to add game: {err}");
+                window.push_notification(err, cx);
+            }
+        });
+    })
+    .detach();
 }

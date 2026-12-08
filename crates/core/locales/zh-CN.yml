@@ -330,3 +330,6 @@ admin.users.reset_desc: "该用户将可以不输入密码直接打开 client。
 
 config.scraper_language: "爬虫语言"
 config.scraper_language_desc: "抓取游戏资料时使用的语言"
+
+common.refresh: "刷新"
+properties.refreshed: "已更新游戏资料"

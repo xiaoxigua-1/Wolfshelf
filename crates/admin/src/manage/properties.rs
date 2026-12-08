@@ -3,11 +3,14 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::{
     ActiveTheme, IndexPath,
+    button::{Button, ButtonVariants as _},
     calendar::Date,
     date_picker::{DatePicker, DatePickerState},
+    dialog::{DialogAction, DialogClose, DialogFooter},
     group_box::GroupBox,
     h_flex,
     input::{Input, InputState, Textarea, TextareaState},
@@ -20,7 +23,6 @@ use gpui_kit::{InteractiveElement as _, *};
 use rust_i18n::t;
 use wolfshelf_core::admin_store::AdminLibrary;
 use wolfshelf_core::data;
-use wolfshelf_ui::dialog_footer;
 
 /// Pick a file or folder into an input.
 fn pick_path_into(
@@ -139,6 +141,16 @@ pub fn prompt_properties(game_id: String, window: &mut Window, cx: &mut App) {
             cx,
         )
     });
+    let source_list: Vec<String> = crate::manage::SOURCES
+        .iter()
+        .map(|source| source.to_string())
+        .collect();
+    let source_index = source_list
+        .iter()
+        .position(|source| source.eq_ignore_ascii_case(&game.source))
+        .unwrap_or(0);
+    let source_select =
+        cx.new(|cx| SelectState::new(source_list, Some(IndexPath::new(source_index)), window, cx));
     let release_original = game.release_date.clone();
     let release_was_parsable = game.release_date.parse::<jiff::civil::Date>().is_ok();
 
@@ -189,6 +201,7 @@ pub fn prompt_properties(game_id: String, window: &mut Window, cx: &mut App) {
         let exe_ok = exe_input.clone();
         let debug_ok = debug_log.clone();
         let proton_ok = proton_select.clone();
+        let source_ok = source_select.clone();
         let gid_ok = gid.clone();
         let release_original = release_original.clone();
         let release_was_parsable = release_was_parsable;
@@ -229,6 +242,14 @@ pub fn prompt_properties(game_id: String, window: &mut Window, cx: &mut App) {
                                 .child(field(
                                     t!("properties.tags").to_string(),
                                     Input::new(&tags_input).into_any_element(),
+                                ))
+                                .child(field(
+                                    t!("properties.source").to_string(),
+                                    div()
+                                        .w_full()
+                                        .min_w_0()
+                                        .child(Select::new(&source_select))
+                                        .into_any_element(),
                                 ))
                                 .child(field(
                                     t!("properties.score").to_string(),
@@ -381,7 +402,46 @@ pub fn prompt_properties(game_id: String, window: &mut Window, cx: &mut App) {
                         ),
                     ),
             )
-            .footer(dialog_footer("properties-save", t!("common.save")))
+            .footer(
+                DialogFooter::new()
+                    .child(
+                        Button::new("properties-refresh")
+                            .outline()
+                            .icon(IconName::RefreshCw)
+                            .label(t!("common.refresh"))
+                            .on_click({
+                                let fields = MetadataFields {
+                                    title: title_input.clone(),
+                                    original: original_input.clone(),
+                                    developer: developer_input.clone(),
+                                    release: release_input.clone(),
+                                    tags: tags_input.clone(),
+                                    description: description_input.clone(),
+                                    cover: cover_input.clone(),
+                                    banner: banner_input.clone(),
+                                };
+                                let source_select = source_select.clone();
+                                let gid = gid.clone();
+                                move |_, window, cx| {
+                                    refresh_from_source(
+                                        &fields,
+                                        source_select.clone(),
+                                        gid.clone(),
+                                        window,
+                                        cx,
+                                    )
+                                }
+                            }),
+                    )
+                    .child(DialogClose::new().trigger(|button| button.label(t!("common.cancel"))))
+                    .child(
+                        DialogAction::new().child(
+                            Button::new("properties-save")
+                                .primary()
+                                .label(t!("common.save")),
+                        ),
+                    ),
+            )
             .on_ok(move |_, _, cx| {
                 let Some(mut game) = data::GameLibrary::game(cx, &gid_ok) else {
                     return true;
@@ -434,6 +494,11 @@ pub fn prompt_properties(game_id: String, window: &mut Window, cx: &mut App) {
                     .cloned()
                     .unwrap_or_else(|| "UMU-Proton".to_string());
                 game.debug_log = debug_ok.get();
+                game.source = source_ok
+                    .read(cx)
+                    .selected_value()
+                    .cloned()
+                    .unwrap_or_else(|| game.source.clone());
 
                 data::GameLibrary::replace(cx, game.clone());
                 // Persist into the admin settings TOML owned by this app.
@@ -475,6 +540,103 @@ fn pick_exe_into(
                 state.set_value(rel, window, cx);
                 cx.notify();
             });
+        });
+    })
+    .detach();
+}
+
+/// The metadata inputs a refresh writes back into.
+#[derive(Clone)]
+struct MetadataFields {
+    title: Entity<InputState>,
+    original: Entity<InputState>,
+    developer: Entity<InputState>,
+    release: Entity<DatePickerState>,
+    tags: Entity<InputState>,
+    description: Entity<TextareaState>,
+    cover: Entity<InputState>,
+    banner: Entity<InputState>,
+}
+
+impl MetadataFields {
+    /// Fill the inputs from a freshly scraped game.
+    fn fill(&self, game: &data::Game, window: &mut Window, cx: &mut App) {
+        self.title.update(cx, |state, cx| {
+            state.set_value(game.title.clone(), window, cx)
+        });
+        self.original.update(cx, |state, cx| {
+            state.set_value(game.original_name.clone(), window, cx)
+        });
+        self.developer.update(cx, |state, cx| {
+            state.set_value(game.developer.clone(), window, cx)
+        });
+        if let Ok(date) = game.release_date.parse::<jiff::civil::Date>() {
+            self.release.update(cx, |state, cx| {
+                state.set_date(Date::Single(Some(date)), window, cx)
+            });
+        }
+        self.tags.update(cx, |state, cx| {
+            state.set_value(game.tags.join(", "), window, cx)
+        });
+        self.description.update(cx, |state, cx| {
+            state.set_value(game.description.clone(), window, cx)
+        });
+        if !game.cover_path.trim().is_empty() {
+            self.cover.update(cx, |state, cx| {
+                state.set_value(game.cover_path.clone(), window, cx)
+            });
+        }
+        if !game.banner_path.trim().is_empty() {
+            self.banner.update(cx, |state, cx| {
+                state.set_value(game.banner_path.clone(), window, cx)
+            });
+        }
+    }
+}
+
+/// Re-scrape the game from the chosen source and fill the dialog's inputs.
+fn refresh_from_source(
+    fields: &MetadataFields,
+    source_select: Entity<SelectState<Vec<String>>>,
+    game_id: String,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(mut game) = data::GameLibrary::game(cx, &game_id) else {
+        return;
+    };
+    let source = source_select
+        .read(cx)
+        .selected_value()
+        .cloned()
+        .unwrap_or_else(|| crate::manage::SOURCES[0].to_string());
+    // Local entries have a synthetic id; let a corrected title drive the search.
+    if game.id.starts_with("local:") {
+        let title = fields.title.read(cx).value().trim().to_string();
+        if !title.is_empty() {
+            game.title = title;
+        }
+    }
+    let fields = fields.clone();
+    let handle = window.window_handle();
+    log::info!("refreshing {game_id} from {source}");
+    cx.spawn(async move |cx| {
+        let outcome = cx
+            .background_spawn(async move {
+                wolfshelf_core::runtime::block_on(
+                    wolfshelf_core::ops::refresh_metadata_with_source(&game, &source),
+                )
+            })
+            .await;
+        let _ = cx.update_window(handle, move |_, window, cx| match outcome {
+            Ok(game) => {
+                fields.fill(&game, window, cx);
+                window.push_notification(t!("properties.refreshed").to_string(), cx);
+            }
+            Err(err) => {
+                log::error!("refresh failed: {err}");
+                window.push_notification(err, cx);
+            }
         });
     })
     .detach();

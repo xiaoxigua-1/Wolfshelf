@@ -330,3 +330,6 @@ admin.users.reset_desc: "このユーザーはパスワードなしでクライ�
 
 config.scraper_language: "スクレイパー言語"
 config.scraper_language_desc: "ゲーム情報を取得するときの言語"
+
+common.refresh: "更新"
+properties.refreshed: "メタデータを更新しました"

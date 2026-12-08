@@ -1,10 +1,14 @@
 //! Batch-add and properties dialogs for the management app.
 
 pub mod batch_add;
+pub mod pick_source;
 pub mod properties;
 
 use crate::data::{self, Game};
 use crate::scraper::dlsite::Locale;
+
+/// Scraper providers offered in the add flow (vnite DataSource).
+pub const SOURCES: [&str; 6] = ["DLsite", "Steam", "VNDB", "FANZA", "Getchu", "Bangumi"];
 
 /// Build and enrich a game record from a folder + exe.
 ///

@@ -25,8 +25,7 @@ use gpui_kit::component::{
 use gpui_kit::{prelude::FluentBuilder as _, *};
 use rust_i18n::t;
 
-/// Scraper providers offered per row (vnite DataSource).
-const SOURCES: [&str; 6] = ["DLsite", "Steam", "VNDB", "FANZA", "Getchu", "Bangumi"];
+use super::SOURCES;
 
 #[derive(Clone, Copy, PartialEq, Eq, strum::Display)]
 enum RowStatus {
