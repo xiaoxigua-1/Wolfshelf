@@ -1,12 +1,7 @@
 //! Window root: the Wolf-profile picker shown before the library, then the
 //! main shell once a profile has been chosen.
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{
-    ActiveTheme, Icon, Sizable as _, StyledExt as _,
-    button::{Button, ButtonVariants as _},
-    h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme, StyledExt as _, button::Button, h_flex, v_flex};
 use gpui_kit::*;
 use rust_i18n::t;
 use wolfshelf_core::wolf::UserProfile;
@@ -236,50 +231,21 @@ impl ProfileView {
 impl Render for ProfileView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::ui::apply(window);
+        let weak = cx.entity().downgrade();
         v_flex()
             .id("profile-root")
             .track_focus(&self.focus_handle)
             .size_full()
-            .child(
-                // Top bar: title centred, close button anchored top-right so the
-                // title stays centred regardless of the button's width.
-                h_flex()
-                    .relative()
-                    .w_full()
-                    .h(crate::ui::scaled(64.0))
-                    .flex_shrink_0()
-                    .items_center()
-                    .justify_center()
-                    .px_6()
-                    .child(div().text_2xl().font_bold().child(t!("profile.title")))
-                    .child(
-                        // Icon-only close, anchored so the title stays centred:
-                        // the circled X icon carries the red colour itself.
-                        div()
-                            .absolute()
-                            .right_6()
-                            .top_0()
-                            .h_full()
-                            .flex()
-                            .items_center()
-                            .child(
-                                // The button sizes its icon from its own size, so
-                                // grow the button to scale the glyph and hit area.
-                                Button::new("profile-close")
-                                    .ghost()
-                                    .with_size(gpui_kit::component::Size::Size(crate::ui::scaled(
-                                        44.0,
-                                    )))
-                                    .icon(
-                                        Icon::new(IconName::CircleX).text_color(cx.theme().danger),
-                                    )
-                                    .tooltip(t!("common.close"))
-                                    .on_click(cx.listener(|_, _, _, cx| {
-                                        cx.emit(ProfilePickerClosed);
-                                    })),
-                            ),
-                    ),
-            )
+            .child(crate::titlebar::render(
+                t!("profile.title"),
+                None,
+                move |_, cx| {
+                    if let Some(picker) = weak.upgrade() {
+                        picker.update(cx, |_, cx| cx.emit(ProfilePickerClosed));
+                    }
+                },
+                cx,
+            ))
             .child(
                 div()
                     .flex_1()

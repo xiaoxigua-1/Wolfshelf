@@ -5,9 +5,8 @@ use crate::config::ConfigView;
 use crate::library::LibraryView;
 use crate::record::RecordView;
 use gpui_kit::assets::IconName;
-use gpui_kit::base::InteractiveElementExt as _;
 use gpui_kit::component::{
-    ActiveTheme, Icon, Sizable as _, StyledExt, Theme, ThemeMode, WindowExt,
+    ActiveTheme, StyledExt, WindowExt,
     button::{Button, ButtonVariants as _},
     h_flex, v_flex,
 };
@@ -220,20 +219,24 @@ impl WolfshelfApp {
     }
 
     fn render_titlebar(&self, cx: &mut Context<Self>) -> Div {
-        let is_dark = cx.theme().mode == ThemeMode::Dark;
         let selecting = self.page == Page::Library && self.library.read(cx).selecting;
+        let weak = cx.entity().downgrade();
 
-        let left = h_flex().gap_2().items_center().child(
+        let mut left = h_flex().gap_2().items_center().child(
             Button::new("back-to-users")
                 .ghost()
                 .icon(IconName::House)
                 .tooltip(t!("nav.select_user"))
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(BackToUsers))),
+                .on_click(move |_, _, cx| {
+                    if let Some(app) = weak.upgrade() {
+                        app.update(cx, |_, cx| cx.emit(BackToUsers));
+                    }
+                }),
         );
 
-        let left = if self.page == Page::Library {
+        if self.page == Page::Library {
             let lib_select = self.library.downgrade();
-            left.child(
+            left = left.child(
                 Button::new("select-mode")
                     .ghost()
                     .icon(IconName::Check)
@@ -254,83 +257,20 @@ impl WolfshelfApp {
                             });
                         }
                     }),
-            )
-        } else {
-            left
-        };
+            );
+        }
 
-        h_flex()
-            .relative()
-            .h(crate::ui::scaled(50.0))
-            .flex_shrink_0()
-            .items_center()
-            .px_3()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            // Controls stay in normal flow so they keep receiving clicks.
-            .child(left)
-            // Draggable spacer between the two control groups.
-            .child(
-                div()
-                    .id("titlebar-drag")
-                    .flex_1()
-                    .h_full()
-                    .on_mouse_down(MouseButton::Left, |_, window, _| {
-                        window.start_window_move();
-                    })
-                    .on_double_click(|_, window, _| window.zoom_window()),
-            )
-            // Right side: theme toggle + close (styled like the user picker's).
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        Button::new("toggle-theme")
-                            .ghost()
-                            .with_size(gpui_kit::component::Size::Size(crate::ui::scaled(44.0)))
-                            .icon(if is_dark {
-                                IconName::Sun
-                            } else {
-                                IconName::Moon
-                            })
-                            .tooltip(if is_dark {
-                                t!("theme.to_light")
-                            } else {
-                                t!("theme.to_dark")
-                            })
-                            .on_click(|_, _, cx| {
-                                Theme::change(
-                                    if cx.theme().mode == ThemeMode::Dark {
-                                        ThemeMode::Light
-                                    } else {
-                                        ThemeMode::Dark
-                                    },
-                                    None,
-                                    cx,
-                                );
-                            }),
-                    )
-                    .child(
-                        Button::new("close-app")
-                            .ghost()
-                            .with_size(gpui_kit::component::Size::Size(crate::ui::scaled(44.0)))
-                            .icon(Icon::new(IconName::CircleX).text_color(cx.theme().danger))
-                            .tooltip(t!("common.close"))
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(CloseApp))),
-                    ),
-            )
-            // Centred title. No id/handlers, so it has no hitbox and clicks pass
-            // through to the controls underneath.
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(div().text_xl().font_semibold().child(t!("shell.title"))),
-            )
+        let weak = cx.entity().downgrade();
+        crate::titlebar::render(
+            t!("shell.title"),
+            Some(left.into_any_element()),
+            move |_, cx| {
+                if let Some(app) = weak.upgrade() {
+                    app.update(cx, |_, cx| cx.emit(CloseApp));
+                }
+            },
+            cx,
+        )
     }
 }
 
