@@ -170,7 +170,7 @@ impl WolfshelfApp {
 
     fn render_sidebar(&self, cx: &mut Context<Self>) -> Div {
         v_flex()
-            .w(px(56.0))
+            .w(crate::ui::scaled(56.0))
             .h_full()
             .flex_shrink_0()
             .items_center()
@@ -261,7 +261,7 @@ impl WolfshelfApp {
 
         h_flex()
             .relative()
-            .h(px(50.0))
+            .h(crate::ui::scaled(50.0))
             .flex_shrink_0()
             .items_center()
             .px_3()
@@ -288,7 +288,7 @@ impl WolfshelfApp {
                     .child(
                         Button::new("toggle-theme")
                             .ghost()
-                            .with_size(gpui_kit::component::Size::Size(px(44.0)))
+                            .with_size(gpui_kit::component::Size::Size(crate::ui::scaled(44.0)))
                             .icon(if is_dark {
                                 IconName::Sun
                             } else {
@@ -314,7 +314,7 @@ impl WolfshelfApp {
                     .child(
                         Button::new("close-app")
                             .ghost()
-                            .with_size(gpui_kit::component::Size::Size(px(44.0)))
+                            .with_size(gpui_kit::component::Size::Size(crate::ui::scaled(44.0)))
                             .icon(Icon::new(IconName::CircleX).text_color(cx.theme().danger))
                             .tooltip(t!("common.close"))
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(CloseApp))),
@@ -329,13 +329,14 @@ impl WolfshelfApp {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(div().text_base().font_semibold().child(t!("shell.title"))),
+                    .child(div().text_xl().font_semibold().child(t!("shell.title"))),
             )
     }
 }
 
 impl Render for WolfshelfApp {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::ui::apply(window);
         let content: AnyElement = match self.page {
             Page::Library => self.library.clone().into_any_element(),
             Page::Record => self.record.clone().into_any_element(),

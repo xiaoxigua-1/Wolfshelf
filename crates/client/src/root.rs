@@ -48,21 +48,20 @@ struct CardMetrics {
 }
 
 impl CardMetrics {
-    fn for_viewport(size: Size<Pixels>) -> Self {
-        let width = size.width.as_f32();
-        // Cards grow with the window but stay within a sane range: a vertical
-        // rectangle ~13% of the width, clamped so a 4K fullscreen and a small
-        // window both look right.
-        let card_width = (width * 0.13).clamp(180.0, 300.0);
-        let card_padding = (card_width * 0.1).clamp(16.0, 34.0);
+    /// Design sizes at 1080p, scaled with the UI so the cards look the same on
+    /// a 720p and a 4K stream.
+    fn scaled() -> Self {
+        let scale = crate::ui::current_factor();
+        let s = |v: f32| v * scale;
+        let card_width = s(220.0);
         Self {
             card_width,
-            card_height: card_width * 1.5,
-            card_padding,
-            avatar: (card_width * 0.5).clamp(64.0, 140.0),
-            name_text: (card_width * 0.105).clamp(14.0, 30.0),
-            initial_text: (card_width * 0.2).clamp(24.0, 64.0),
-            gap: (card_width * 0.08).clamp(10.0, 26.0),
+            card_height: s(330.0),
+            card_padding: s(22.0),
+            avatar: s(110.0),
+            name_text: s(18.0),
+            initial_text: s(40.0),
+            gap: s(18.0),
         }
     }
 }
@@ -158,7 +157,7 @@ impl ProfileView {
             .items_center()
             .justify_center()
             .p(px(padding))
-            .rounded(px(16.0))
+            .rounded(crate::ui::scaled(16.0))
             .border_1()
             .border_color(border)
             .cursor_pointer()
@@ -189,8 +188,8 @@ impl ProfileView {
             }))
     }
 
-    fn render_stage(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let metrics = CardMetrics::for_viewport(window.viewport_size());
+    fn render_stage(&self, cx: &mut Context<Self>) -> AnyElement {
+        let metrics = CardMetrics::scaled();
         match &self.stage {
             Stage::Loading => v_flex()
                 .items_center()
@@ -236,6 +235,7 @@ impl ProfileView {
 
 impl Render for ProfileView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::ui::apply(window);
         v_flex()
             .id("profile-root")
             .track_focus(&self.focus_handle)
@@ -246,7 +246,7 @@ impl Render for ProfileView {
                 h_flex()
                     .relative()
                     .w_full()
-                    .h(px(64.0))
+                    .h(crate::ui::scaled(64.0))
                     .flex_shrink_0()
                     .items_center()
                     .justify_center()
@@ -267,7 +267,9 @@ impl Render for ProfileView {
                                 // grow the button to scale the glyph and hit area.
                                 Button::new("profile-close")
                                     .ghost()
-                                    .with_size(gpui_kit::component::Size::Size(px(44.0)))
+                                    .with_size(gpui_kit::component::Size::Size(crate::ui::scaled(
+                                        44.0,
+                                    )))
                                     .icon(
                                         Icon::new(IconName::CircleX).text_color(cx.theme().danger),
                                     )
@@ -285,7 +287,7 @@ impl Render for ProfileView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(self.render_stage(window, cx)),
+                    .child(self.render_stage(cx)),
             )
     }
 }
@@ -361,7 +363,10 @@ impl Root {
 }
 
 impl Render for Root {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Scale the whole UI with the window height so a 720p and a 4K stream
+        // look the same size.
+        crate::ui::apply(window);
         div()
             .id("root")
             .track_focus(&self.focus_handle)

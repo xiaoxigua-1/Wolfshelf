@@ -28,7 +28,7 @@ pub(super) fn sort_menu(
         )
         .content(move |_, _, cx| {
             let popover = cx.entity();
-            let mut menu = v_flex().min_w(px(170.0)).gap_1();
+            let mut menu = v_flex().min_w(crate::ui::scaled(170.0)).gap_1();
             menu = menu.child(
                 div()
                     .px_2()
@@ -74,9 +74,9 @@ pub(super) fn drag_handle(key: &str, cx: &mut Context<LibraryView>) -> Stateful<
         .group(group.clone())
         .flex_1()
         .relative()
-        .h(px(24.0))
+        .h(crate::ui::scaled(24.0))
         .px_2()
-        .rounded(px(4.0))
+        .rounded(crate::ui::scaled(4.0))
         .flex()
         .items_center()
         .justify_center()
@@ -89,22 +89,24 @@ pub(super) fn drag_handle(key: &str, cx: &mut Context<LibraryView>) -> Stateful<
         .child(
             div()
                 .w_full()
-                .h(px(1.0))
+                .h(crate::ui::scaled(1.0))
                 .rounded_full()
                 .bg(cx.theme().border)
-                .group_hover(group.clone(), |s| s.h(px(3.0)).bg(cx.theme().primary)),
+                .group_hover(group.clone(), |s| {
+                    s.h(crate::ui::scaled(3.0)).bg(cx.theme().primary)
+                }),
         )
         .child(
             div()
                 .absolute()
                 .px_1()
-                .rounded(px(4.0))
+                .rounded(crate::ui::scaled(4.0))
                 .bg(cx.theme().secondary)
                 .opacity(0.0)
                 .group_hover(group, |s| s.opacity(1.0))
                 .child(
                     Icon::new(IconName::Menu)
-                        .size(px(14.0))
+                        .size(crate::ui::scaled(14.0))
                         .text_color(cx.theme().muted_foreground),
                 ),
         )
@@ -125,17 +127,17 @@ pub(super) fn collection_sort_row(
     let row = h_flex()
         .id(SharedString::from(format!("collection-sort-row-{id}")))
         .w_full()
-        .h(px(40.0))
+        .h(crate::ui::scaled(40.0))
         .items_center()
         .gap_3()
         .px_3()
-        .rounded(px(6.0))
+        .rounded(crate::ui::scaled(6.0))
         .bg(cx.theme().secondary)
         .cursor_grab()
         .hover(|s| s.bg(cx.theme().secondary_hover))
         .child(
             Icon::new(IconName::Menu)
-                .size(px(15.0))
+                .size(crate::ui::scaled(15.0))
                 .text_color(cx.theme().muted_foreground),
         )
         .child(
@@ -218,7 +220,7 @@ pub(super) fn game_cover(game: &Game, large_text: bool) -> AnyElement {
             .w_full()
             .h_full()
             .object_fit(ObjectFit::Cover)
-            .rounded(px(10.0))
+            .rounded(crate::ui::scaled(10.0))
             .into_any_element();
     }
     let mut initials = div()
@@ -233,7 +235,7 @@ pub(super) fn game_cover(game: &Game, large_text: bool) -> AnyElement {
     div()
         .w_full()
         .h_full()
-        .rounded(px(10.0))
+        .rounded(crate::ui::scaled(10.0))
         .bg(game.poster)
         .flex()
         .items_center()

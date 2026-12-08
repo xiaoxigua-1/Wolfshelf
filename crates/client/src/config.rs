@@ -124,7 +124,7 @@ impl ConfigView {
         div()
             .px_2()
             .py_0p5()
-            .rounded(px(6.0))
+            .rounded(crate::ui::scaled(6.0))
             .border_1()
             .border_color(cx.theme().border)
             .bg(cx.theme().secondary)
@@ -154,12 +154,16 @@ impl Render for ConfigView {
                 .child(
                     GroupBox::new()
                         .title(t!("config.tab.appearance"))
-                        .child(self.row(
-                            t!("config.language"),
-                            t!("config.client_language_desc"),
-                            div().w(px(200.0)).child(Select::new(&self.language)),
-                            cx,
-                        ))
+                        .child(
+                            self.row(
+                                t!("config.language"),
+                                t!("config.client_language_desc"),
+                                div()
+                                    .w(crate::ui::scaled(200.0))
+                                    .child(Select::new(&self.language)),
+                                cx,
+                            ),
+                        )
                         .child(self.row(
                             t!("config.dark_mode"),
                             t!("config.dark_mode_desc"),
@@ -252,7 +256,11 @@ impl Render for ConfigView {
                                 .pb_2()
                                 .child(t!("config.custom_css_desc")),
                         )
-                        .child(div().h(px(300.0)).child(Textarea::new(&self.theme_css))),
+                        .child(
+                            div()
+                                .h(crate::ui::scaled(300.0))
+                                .child(Textarea::new(&self.theme_css)),
+                        ),
                 )
                 .into_any_element(),
             2 => v_flex()

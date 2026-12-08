@@ -14,3 +14,4 @@ pub mod library;
 pub mod record;
 pub mod root;
 pub mod shell;
+pub mod ui;

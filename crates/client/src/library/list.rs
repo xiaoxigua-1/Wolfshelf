@@ -21,10 +21,14 @@ impl LibraryView {
 
     /// Fixed poster width range so the wall looks the same at 1080p, 2K and
     /// 4K; rows wrap automatically when there is not enough horizontal space.
-    fn wall_metrics(window: &Window) -> (f32, f32) {
-        let width = (window.viewport_size().width.as_f32() / 9.5).clamp(160.0, 210.0);
-        let gap = (width * 0.12).clamp(16.0, 24.0);
-        (width, gap)
+    fn wall_metrics(_window: &Window) -> (f32, f32) {
+        // Design sizes; the wall scales with the UI rather than with the raw
+        // viewport width so every resolution lays out the same number of
+        // posters at the same apparent size.
+        (
+            crate::ui::scaled_value(190.0),
+            crate::ui::scaled_value(22.0),
+        )
     }
 
     pub(super) fn poster(
@@ -50,7 +54,7 @@ impl LibraryView {
                 .group(group_name.clone())
                 .w_full()
                 .aspect_ratio(2.0 / 3.0)
-                .rounded(px(10.0))
+                .rounded(crate::ui::scaled(10.0))
                 .overflow_hidden()
                 .border_2()
                 .border_color(gpui_kit::transparent_black())
@@ -67,7 +71,7 @@ impl LibraryView {
                         .bottom_0()
                         .left_0()
                         .w_full()
-                        .h(px(64.0))
+                        .h(crate::ui::scaled(64.0))
                         .px_2()
                         .pb_2()
                         .flex()
@@ -94,8 +98,8 @@ impl LibraryView {
                             .absolute()
                             .top_2()
                             .left_2()
-                            .size(px(22.0))
-                            .rounded(px(6.0))
+                            .size(crate::ui::scaled(22.0))
+                            .rounded(crate::ui::scaled(6.0))
                             .border_2()
                             .border_color(hsla(0.0, 0.0, 1.0, 0.8))
                             .bg(if is_selection {
@@ -109,7 +113,7 @@ impl LibraryView {
                             .when(is_selection, |s| {
                                 s.child(
                                     Icon::new(IconName::Check)
-                                        .size(px(14.0))
+                                        .size(crate::ui::scaled(14.0))
                                         .text_color(hsla(0.0, 0.0, 1.0, 1.0)),
                                 )
                             }),
@@ -131,7 +135,7 @@ impl LibraryView {
                             .child(
                                 div()
                                     .id(SharedString::from(format!("play-{scope}-{play_id}")))
-                                    .size(px(46.0))
+                                    .size(crate::ui::scaled(46.0))
                                     .rounded_full()
                                     .bg(hsla(0.0, 0.0, 0.0, 0.6))
                                     .flex()
@@ -141,7 +145,7 @@ impl LibraryView {
                                     .hover(|s| s.bg(cx.theme().primary))
                                     .child(
                                         Icon::new(IconName::Play)
-                                            .size(px(22.0))
+                                            .size(crate::ui::scaled(22.0))
                                             .text_color(hsla(0.0, 0.0, 1.0, 1.0)),
                                     )
                                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -189,7 +193,7 @@ impl LibraryView {
                     .disabled(count == 0),
             )
             .content(move |_, _, _| {
-                let mut menu = v_flex().min_w(px(180.0)).gap_1();
+                let mut menu = v_flex().min_w(crate::ui::scaled(180.0)).gap_1();
                 menu = menu.child(
                     div()
                         .px_2()
@@ -215,7 +219,7 @@ impl LibraryView {
                                 .id(SharedString::from(format!("batch-add-{cid}")))
                                 .px_2()
                                 .py_1p5()
-                                .rounded(px(6.0))
+                                .rounded(crate::ui::scaled(6.0))
                                 .text_sm()
                                 .cursor_pointer()
                                 .hover(move |s| s.bg(hover_bg))
@@ -238,7 +242,7 @@ impl LibraryView {
         let weak_cancel = cx.entity().downgrade();
 
         h_flex()
-            .h(px(44.0))
+            .h(crate::ui::scaled(44.0))
             .flex_shrink_0()
             .items_center()
             .gap_2()
@@ -330,12 +334,12 @@ impl LibraryView {
             div()
                 .id(SharedString::from(format!("wall-toggle-{key}")))
                 .flex_shrink_0()
-                .h(px(24.0))
+                .h(crate::ui::scaled(24.0))
                 .px_2()
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(4.0))
+                .rounded(crate::ui::scaled(4.0))
                 .cursor_pointer()
                 .hover(|s| s.bg(cx.theme().secondary))
                 .child(
@@ -344,7 +348,7 @@ impl LibraryView {
                     } else {
                         IconName::ChevronDown
                     })
-                    .size(px(16.0))
+                    .size(crate::ui::scaled(16.0))
                     .text_color(cx.theme().muted_foreground),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -550,7 +554,11 @@ impl LibraryView {
                 .justify_center()
                 .py_16()
                 .gap_2()
-                .child(Icon::new(IconName::Gamepad2).size(px(48.0)).opacity(0.4))
+                .child(
+                    Icon::new(IconName::Gamepad2)
+                        .size(crate::ui::scaled(48.0))
+                        .opacity(0.4),
+                )
                 .child(
                     div()
                         .text_base()
@@ -783,9 +791,11 @@ impl LibraryView {
         // Estimate label width so the popover grows with its content while still
         // fitting three columns; very long labels are ellipsized instead of wrapped.
         let text_width = |s: &str| {
-            s.chars()
+            let base: f32 = s
+                .chars()
                 .map(|c| if c.is_ascii() { 7.5 } else { 14.0 })
-                .sum::<f32>()
+                .sum();
+            crate::ui::scaled_value(base)
         };
         let max_value_width = developers
             .iter()
@@ -793,8 +803,12 @@ impl LibraryView {
             .chain(tags.iter())
             .map(|v| text_width(v))
             .fold(0.0, f32::max);
-        let item_width = (max_value_width + 36.0).clamp(120.0, 258.0);
-        let panel_width = item_width * 3.0 + 44.0;
+        let padding = crate::ui::scaled_value(36.0);
+        let item_width = (max_value_width + padding).clamp(
+            crate::ui::scaled_value(120.0),
+            crate::ui::scaled_value(258.0),
+        );
+        let panel_width = item_width * 3.0 + crate::ui::scaled_value(44.0);
         let weak_filter = this.clone();
         let filter_menu = Popover::new("nav-filter-menu")
             .trigger(
@@ -811,7 +825,7 @@ impl LibraryView {
             .content(move |_, _, cx| {
                 let mut menu = v_flex()
                     .w(px(panel_width))
-                    .max_h(px(420.0))
+                    .max_h(crate::ui::scaled(420.0))
                     .gap_2()
                     .p_2()
                     .overflow_y_scrollbar();
@@ -836,8 +850,8 @@ impl LibraryView {
                                 .gap_2()
                                 .child(
                                     div()
-                                        .w(px(3.0))
-                                        .h(px(12.0))
+                                        .w(crate::ui::scaled(3.0))
+                                        .h(crate::ui::scaled(12.0))
                                         .rounded_full()
                                         .bg(cx.theme().primary),
                                 )
@@ -856,7 +870,7 @@ impl LibraryView {
                                 .id("nav-filter-clear")
                                 .px_2()
                                 .py_0p5()
-                                .rounded(px(4.0))
+                                .rounded(crate::ui::scaled(4.0))
                                 .text_xs()
                                 .cursor_pointer()
                                 .text_color(cx.theme().muted_foreground)
@@ -875,15 +889,15 @@ impl LibraryView {
                         .w_full()
                         .flex()
                         .flex_wrap()
-                        .gap_x(px(8.0))
-                        .gap_y(px(4.0));
+                        .gap_x(crate::ui::scaled(8.0))
+                        .gap_y(crate::ui::scaled(4.0));
                     for (ix, value) in values.iter().enumerate() {
                         let game_filter = GameFilter {
                             field,
                             value: value.clone(),
                         };
                         let checked = filters.iter().any(|f| f == &game_filter);
-                        let needs_tooltip = text_width(value) + 36.0 > item_width;
+                        let needs_tooltip = text_width(value) + padding > item_width;
                         group = group.child(components::filter_tag(
                             field,
                             value.clone(),
@@ -977,7 +991,7 @@ impl LibraryView {
                         .absolute()
                         .left_0()
                         .w_full()
-                        .h(px(2.0))
+                        .h(crate::ui::scaled(2.0))
                         .rounded_full()
                         .bg(cx.theme().primary)
                         .when(*after, |s| s.bottom_0())
@@ -1076,13 +1090,13 @@ impl LibraryView {
                         .px_2()
                         .py_1()
                         .mt_1()
-                        .rounded(px(6.0))
+                        .rounded(crate::ui::scaled(6.0))
                         .cursor_pointer()
                         .text_xs()
                         .font_semibold()
                         .text_color(cx.theme().muted_foreground)
                         .hover(|s| s.text_color(cx.theme().foreground))
-                        .child(Icon::new(chevron).size(px(12.0)))
+                        .child(Icon::new(chevron).size(crate::ui::scaled(12.0)))
                         .child(
                             div()
                                 .flex_1()
@@ -1193,7 +1207,7 @@ impl LibraryView {
                         .items_center()
                         .px_2()
                         .py_1()
-                        .rounded(px(6.0))
+                        .rounded(crate::ui::scaled(6.0))
                         .cursor_pointer()
                         .hover(|s| s.bg(cx.theme().secondary))
                         .when(selected, |s| s.bg(cx.theme().secondary))
@@ -1201,9 +1215,9 @@ impl LibraryView {
                         .when(selecting, |s| {
                             s.child(
                                 div()
-                                    .size(px(16.0))
+                                    .size(crate::ui::scaled(16.0))
                                     .flex_shrink_0()
-                                    .rounded(px(4.0))
+                                    .rounded(crate::ui::scaled(4.0))
                                     .border_1()
                                     .border_color(if is_selection {
                                         cx.theme().primary
@@ -1221,7 +1235,7 @@ impl LibraryView {
                                     .when(is_selection, |s| {
                                         s.child(
                                             Icon::new(IconName::Check)
-                                                .size(px(11.0))
+                                                .size(crate::ui::scaled(11.0))
                                                 .text_color(hsla(0.0, 0.0, 1.0, 1.0)),
                                         )
                                     }),
@@ -1235,17 +1249,17 @@ impl LibraryView {
                         .child({
                             if let Some(path) = Self::cover_path_for(&game) {
                                 img(path)
-                                    .w(px(18.0))
-                                    .h(px(18.0))
+                                    .w(crate::ui::scaled(18.0))
+                                    .h(crate::ui::scaled(18.0))
                                     .flex_shrink_0()
-                                    .rounded(px(5.0))
+                                    .rounded(crate::ui::scaled(5.0))
                                     .object_fit(ObjectFit::Cover)
                                     .into_any_element()
                             } else {
                                 div()
-                                    .w(px(18.0))
-                                    .h(px(18.0))
-                                    .rounded(px(5.0))
+                                    .w(crate::ui::scaled(18.0))
+                                    .h(crate::ui::scaled(18.0))
+                                    .rounded(crate::ui::scaled(5.0))
                                     .flex_shrink_0()
                                     .bg(game.poster)
                                     .into_any_element()
@@ -1263,7 +1277,11 @@ impl LibraryView {
                         // games show nothing.
                         .when(running, |s| {
                             let (icon, color) = Self::status_icon(PlayStatus::Playing);
-                            s.child(Icon::new(icon).size(px(14.0)).text_color(color))
+                            s.child(
+                                Icon::new(icon)
+                                    .size(crate::ui::scaled(14.0))
+                                    .text_color(color),
+                            )
                         })
                         .on_click(cx.listener(move |this, event, window, cx| {
                             this.handle_game_click(&id, event, window, cx)
@@ -1344,8 +1362,8 @@ impl LibraryView {
                     .absolute()
                     .bottom_4()
                     .right_4()
-                    .w(px(32.0))
-                    .h(px(32.0))
+                    .w(crate::ui::scaled(32.0))
+                    .h(crate::ui::scaled(32.0))
                     .rounded_full()
                     .bg(cx.theme().secondary)
                     .border_1()
@@ -1355,7 +1373,7 @@ impl LibraryView {
                     .justify_center()
                     .cursor_pointer()
                     .hover(|s| s.bg(cx.theme().primary))
-                    .child(Icon::new(IconName::LocateFixed).size(px(16.0)))
+                    .child(Icon::new(IconName::LocateFixed).size(crate::ui::scaled(16.0)))
                     .tooltip(|window, cx| {
                         Tooltip::new(t!("library.scroll_to_selected").to_string()).build(window, cx)
                     })

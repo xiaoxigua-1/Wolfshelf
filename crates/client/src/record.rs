@@ -86,7 +86,7 @@ pub fn stat_card(
         .flex_1()
         .gap_2()
         .p_4()
-        .rounded(px(10.0))
+        .rounded(crate::ui::scaled(10.0))
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().secondary)
@@ -197,7 +197,7 @@ fn playtime_bars(
     let data = buckets.to_vec();
     div()
         .w_full()
-        .h(px(PLOT_HEIGHT))
+        .h(crate::ui::scaled(PLOT_HEIGHT))
         .child(
             BarChart::new(data)
                 .id(id)
@@ -206,8 +206,8 @@ fn playtime_bars(
                 .value(|(_, minutes): &(String, f64)| *minutes)
                 .label(|(label, _): &(String, f64)| label.clone())
                 .fill(move |_, _, _, _| primary)
-                .corner_radii(Corners::all(px(3.0)))
-                .max_band_width(px(bar_width))
+                .corner_radii(Corners::all(crate::ui::scaled(3.0)))
+                .max_band_width(crate::ui::scaled(bar_width))
                 .value_axis(true)
                 .value_tick_count(4)
                 .value_tick_format(|value| format_minutes(value))
@@ -235,7 +235,7 @@ fn playtime_area(
     let data = buckets.to_vec();
     div()
         .w_full()
-        .h(px(PLOT_HEIGHT))
+        .h(crate::ui::scaled(PLOT_HEIGHT))
         .child(
             AreaChart::new(data)
                 .id(id)
@@ -425,14 +425,14 @@ impl Render for RecordView {
                                 .items_center()
                                 .child(
                                     div()
-                                        .w(px(20.0))
+                                        .w(crate::ui::scaled(20.0))
                                         .text_sm()
                                         .text_color(cx.theme().muted_foreground)
                                         .child(format!("{}", ix + 1)),
                                 )
                                 .child(
                                     div()
-                                        .w(px(180.0))
+                                        .w(crate::ui::scaled(180.0))
                                         .text_sm()
                                         .truncate()
                                         .child(g.title.clone()),
@@ -440,7 +440,7 @@ impl Render for RecordView {
                                 .child(
                                     div()
                                         .flex_1()
-                                        .h(px(8.0))
+                                        .h(crate::ui::scaled(8.0))
                                         .rounded_full()
                                         .bg(cx.theme().secondary)
                                         .child(
@@ -461,13 +461,17 @@ impl Render for RecordView {
                                         ),
                                 )
                                 .child(
-                                    div().w(px(70.0)).text_right().text_sm().child(
-                                        t!(
-                                            "unit.hours",
-                                            value = format!("{:.1}", g.playtime_hours)
-                                        )
-                                        .to_string(),
-                                    ),
+                                    div()
+                                        .w(crate::ui::scaled(70.0))
+                                        .text_right()
+                                        .text_sm()
+                                        .child(
+                                            t!(
+                                                "unit.hours",
+                                                value = format!("{:.1}", g.playtime_hours)
+                                            )
+                                            .to_string(),
+                                        ),
                                 ),
                         );
                     }

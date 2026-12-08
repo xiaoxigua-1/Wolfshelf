@@ -33,7 +33,7 @@ impl LibraryView {
             .gap_3()
             .child(
                 Icon::new(icon)
-                    .size(px(28.0))
+                    .size(crate::ui::scaled(28.0))
                     .text_color(cx.theme().muted_foreground),
             )
             .child(
@@ -68,17 +68,16 @@ impl LibraryView {
             .w(w)
             .h(h)
             .flex_shrink_0()
-            .rounded(px(10.0))
+            .rounded(crate::ui::scaled(10.0))
             .overflow_hidden()
             .child(super::components::game_cover(game, false))
             .into_any_element()
     }
 
-    /// Cover size for the detail header, scaled from the window width so it
-    /// stays readable on small windows and gets larger on high-resolution ones.
-    fn cover_metrics(window: &Window) -> (Pixels, Pixels) {
-        let width = (window.viewport_size().width.as_f32() * 0.11).clamp(150.0, 230.0);
-        (px(width), px(width * 1.5))
+    /// Cover size for the detail header. A design size, scaled with the UI so
+    /// it keeps the same apparent size at every resolution.
+    fn cover_metrics(_window: &Window) -> (Pixels, Pixels) {
+        (crate::ui::scaled(200.0), crate::ui::scaled(300.0))
     }
 
     pub(super) fn render_detail(
@@ -102,8 +101,8 @@ impl LibraryView {
             .primary()
             .icon(IconName::Play)
             .label(t!("game.start"))
-            .w(px(170.0))
-            .h(px(40.0))
+            .w(crate::ui::scaled(170.0))
+            .h(crate::ui::scaled(40.0))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.start_game(start_id.clone(), cx);
             }));
@@ -112,8 +111,8 @@ impl LibraryView {
             .primary()
             .icon(IconName::Repeat)
             .label(t!("game.reconnect"))
-            .w(px(150.0))
-            .h(px(40.0))
+            .w(crate::ui::scaled(150.0))
+            .h(crate::ui::scaled(40.0))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.reconnect_game(reconnect_id.clone(), cx);
             }));
@@ -122,8 +121,8 @@ impl LibraryView {
             .danger()
             .icon(IconName::Square)
             .label(t!("game.stop"))
-            .w(px(140.0))
-            .h(px(40.0))
+            .w(crate::ui::scaled(140.0))
+            .h(crate::ui::scaled(40.0))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.stop_game(stop_id.clone(), cx);
             }));
@@ -146,7 +145,7 @@ impl LibraryView {
                     .justify_between()
                     .items_start()
                     .gap_4()
-                    .pr(cover_w + px(24.0))
+                    .pr(cover_w + crate::ui::scaled(24.0))
                     .child(
                         v_flex()
                             .flex_1()
@@ -278,7 +277,7 @@ impl LibraryView {
             let bg = cx.theme().background;
             div()
                 .w_full()
-                .h(px(460.0))
+                .h(crate::ui::scaled(460.0))
                 .relative()
                 .overflow_hidden()
                 .child(img(path).w_full().h_full().object_fit(ObjectFit::Cover))
@@ -290,7 +289,7 @@ impl LibraryView {
                         .bottom_0()
                         .left_0()
                         .w_full()
-                        .h(px(190.0))
+                        .h(crate::ui::scaled(190.0))
                         .bg(linear_gradient(
                             180.0,
                             linear_color_stop(hsla(bg.h, bg.s, bg.l, 0.0), 0.0),
@@ -474,7 +473,7 @@ impl LibraryView {
             .gap_3()
             .child(
                 div()
-                    .w(px(120.0))
+                    .w(crate::ui::scaled(120.0))
                     .flex_shrink_0()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
@@ -685,7 +684,7 @@ impl LibraryView {
                         .gap_1p5()
                         .child(
                             div()
-                                .size(px(8.0))
+                                .size(crate::ui::scaled(8.0))
                                 .rounded_full()
                                 .bg(palette[ix % palette.len()]),
                         )
@@ -709,7 +708,7 @@ impl LibraryView {
                 DatePicker::new(&self.record_start_picker)
                     .placeholder(t!("record.from"))
                     .cleanable(true)
-                    .w(px(150.0)),
+                    .w(crate::ui::scaled(150.0)),
             )
             .child(
                 div()
@@ -721,12 +720,17 @@ impl LibraryView {
                 DatePicker::new(&self.record_end_picker)
                     .placeholder(t!("record.to"))
                     .cleanable(true)
-                    .w(px(150.0)),
+                    .w(crate::ui::scaled(150.0)),
             );
         if !by_month {
             filters = filters
-                .child(div().w(px(1.0)).h(px(22.0)).bg(cx.theme().border))
-                .child(Input::new(&self.record_min_input).w(px(76.0)))
+                .child(
+                    div()
+                        .w(crate::ui::scaled(1.0))
+                        .h(crate::ui::scaled(22.0))
+                        .bg(cx.theme().border),
+                )
+                .child(Input::new(&self.record_min_input).w(crate::ui::scaled(76.0)))
                 .child(
                     div()
                         .text_sm()
@@ -761,7 +765,7 @@ impl LibraryView {
             let tick_labels = points.len().clamp(2, 12);
             div()
                 .w_full()
-                .h(px(220.0))
+                .h(crate::ui::scaled(220.0))
                 .child(
                     BarChart::new(points)
                         .id("detail-playtime")
@@ -771,7 +775,7 @@ impl LibraryView {
                         .fill(move |point: &RecordChartPoint, _, _, _| {
                             palette[point.group % palette.len()]
                         })
-                        .corner_radii(Corners::all(px(3.0)))
+                        .corner_radii(Corners::all(crate::ui::scaled(3.0)))
                         .max_band_width(px(bar_width))
                         .value_axis(true)
                         .value_tick_count(4)

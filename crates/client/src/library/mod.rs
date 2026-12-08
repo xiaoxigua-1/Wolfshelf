@@ -160,7 +160,7 @@ impl Render for GameDragPreview {
         div()
             .px_2()
             .py_1()
-            .rounded(px(6.0))
+            .rounded(crate::ui::scaled(6.0))
             .bg(gpui_kit::hsla(223.0 / 360.0, 0.5, 0.4, 0.95))
             .text_xs()
             .text_color(gpui_kit::hsla(0.0, 0.0, 1.0, 1.0))
@@ -496,8 +496,8 @@ impl Render for LibraryView {
         h_resizable("library-split")
             .child(
                 resizable_panel()
-                    .size(px(270.0))
-                    .size_range(px(180.0)..px(400.0))
+                    .size(crate::ui::scaled(270.0))
+                    .size_range(crate::ui::scaled(180.0)..crate::ui::scaled(400.0))
                     .child(self.render_list(cx)),
             )
             .child(resizable_panel().child(right))

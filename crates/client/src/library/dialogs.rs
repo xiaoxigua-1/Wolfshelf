@@ -159,7 +159,7 @@ impl LibraryView {
         window.open_dialog(cx, move |dialog, _, _| {
             dialog
                 .title(t!("collection.new"))
-                .width(px(360.0))
+                .width(crate::ui::scaled(360.0))
                 .child(Input::new(&input_for_build))
                 .footer(dialog_footer("collection-create-save", t!("common.create")))
                 .on_ok({
@@ -197,7 +197,7 @@ impl LibraryView {
         window.open_dialog(cx, move |dialog, _, _| {
             dialog
                 .title(t!("collection.rename"))
-                .width(px(360.0))
+                .width(crate::ui::scaled(360.0))
                 .child(Input::new(&input_for_build))
                 .footer(dialog_footer("collection-rename-save", t!("common.rename")))
                 .on_ok({
