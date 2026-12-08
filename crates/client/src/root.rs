@@ -1,7 +1,10 @@
 //! Window root: the Wolf-profile picker shown before the library, then the
 //! main shell once a profile has been chosen.
 
-use gpui_kit::component::{ActiveTheme, StyledExt as _, button::Button, h_flex, v_flex};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{
+    ActiveTheme, Icon, Sizable as _, StyledExt as _, button::Button, h_flex, v_flex,
+};
 use gpui_kit::*;
 use rust_i18n::t;
 use wolfshelf_core::wolf::UserProfile;
@@ -12,7 +15,12 @@ use crate::shell::WolfshelfApp;
 #[derive(Clone, Debug)]
 pub struct ProfileChosen(pub UserProfile);
 
+/// Emitted when the user closes the picker (top-right button).
+#[derive(Clone, Debug)]
+pub struct ProfilePickerClosed;
+
 impl gpui_kit::EventEmitter<ProfileChosen> for ProfileView {}
+impl gpui_kit::EventEmitter<ProfilePickerClosed> for ProfileView {}
 
 /// What the picker is doing right now.
 enum Stage {
@@ -24,6 +32,34 @@ enum Stage {
 pub struct ProfileView {
     stage: Stage,
     focus_handle: FocusHandle,
+}
+
+/// Sizes derived from the viewport so the cards scale with the resolution.
+struct CardMetrics {
+    card_width: f32,
+    card_padding: f32,
+    avatar: f32,
+    name_text: f32,
+    initial_text: f32,
+    gap: f32,
+}
+
+impl CardMetrics {
+    fn for_viewport(size: Size<Pixels>) -> Self {
+        let width = size.width.as_f32();
+        // Cards grow with the window but stay within a sane range: ~22% of the
+        // width, clamped so a 4K fullscreen and a small window both look right.
+        let card_width = (width * 0.22).clamp(200.0, 420.0);
+        let card_padding = (card_width * 0.08).clamp(16.0, 34.0);
+        Self {
+            card_width,
+            card_padding,
+            avatar: (card_width * 0.42).clamp(72.0, 176.0),
+            name_text: (card_width * 0.075).clamp(14.0, 30.0),
+            initial_text: (card_width * 0.18).clamp(26.0, 76.0),
+            gap: (card_width * 0.09).clamp(12.0, 32.0),
+        }
+    }
 }
 
 impl ProfileView {
@@ -68,7 +104,12 @@ impl ProfileView {
         self.load_profiles(window, cx);
     }
 
-    fn profile_card(&self, profile: UserProfile, cx: &mut Context<Self>) -> impl IntoElement {
+    fn profile_card(
+        &self,
+        profile: UserProfile,
+        metrics: &CardMetrics,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let initials: String = profile
             .name
             .split_whitespace()
@@ -82,51 +123,51 @@ impl ProfileView {
         };
         let border = cx.theme().border;
         let hover_bg = cx.theme().secondary;
+        let primary = cx.theme().primary;
+        let primary_fg = cx.theme().primary_foreground;
         let name = profile.name.clone();
         let click_profile = profile.clone();
+        let (card_width, padding, avatar, name_text, initial_text, gap) = (
+            metrics.card_width,
+            metrics.card_padding,
+            metrics.avatar,
+            metrics.name_text,
+            metrics.initial_text,
+            metrics.gap,
+        );
 
         v_flex()
             .id(SharedString::from(format!("profile-{}", profile.id)))
-            .w(px(184.0))
-            .gap_3()
+            .w(px(card_width))
+            .gap(px(gap))
             .items_center()
-            .p_4()
-            .rounded(px(12.0))
+            .p(px(padding))
+            .rounded(px(16.0))
             .border_1()
             .border_color(border)
             .cursor_pointer()
             .hover(move |s| s.bg(hover_bg))
             .child(
                 div()
-                    .size(px(64.0))
+                    .size(px(avatar))
                     .rounded_full()
-                    .bg(cx.theme().primary)
+                    .bg(primary)
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_xl()
+                    .text_size(px(initial_text))
                     .font_bold()
-                    .text_color(cx.theme().primary_foreground)
+                    .text_color(primary_fg)
                     .child(initials),
             )
-            .child(
-                v_flex()
-                    .gap_0p5()
-                    .items_center()
-                    .child(div().text_sm().font_semibold().child(name))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(t!("profile.enter")),
-                    ),
-            )
+            .child(div().text_size(px(name_text)).font_semibold().child(name))
             .on_click(cx.listener(move |_, _, _, cx| {
                 cx.emit(ProfileChosen(click_profile.clone()));
             }))
     }
 
-    fn render_stage(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_stage(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let metrics = CardMetrics::for_viewport(window.viewport_size());
         match &self.stage {
             Stage::Loading => v_flex()
                 .items_center()
@@ -157,12 +198,12 @@ impl ProfileView {
                 let cards: Vec<AnyElement> = profiles
                     .iter()
                     .cloned()
-                    .map(|p| self.profile_card(p, cx).into_any_element())
+                    .map(|p| self.profile_card(p, &metrics, cx).into_any_element())
                     .collect();
                 h_flex()
                     .flex_wrap()
                     .justify_center()
-                    .gap_4()
+                    .gap(px(metrics.gap * 1.5))
                     .children(cards)
                     .into_any_element()
             }
@@ -171,29 +212,48 @@ impl ProfileView {
 }
 
 impl Render for ProfileView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let close_hover = cx.theme().secondary;
+
+        v_flex()
             .id("profile-root")
             .track_focus(&self.focus_handle)
             .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap_6()
             .child(
-                v_flex()
+                // Top bar: title on the left, close button on the right.
+                h_flex()
+                    .w_full()
+                    .h(px(64.0))
+                    .flex_shrink_0()
                     .items_center()
-                    .gap_1()
+                    .justify_between()
+                    .px_6()
                     .child(div().text_2xl().font_bold().child(t!("profile.title")))
                     .child(
                         div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(t!("profile.subtitle")),
+                            .id("profile-close")
+                            .size(px(32.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(6.0))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(close_hover))
+                            .child(Icon::new(IconName::X).small())
+                            .on_click(cx.listener(|_, _, _, cx| {
+                                cx.emit(ProfilePickerClosed);
+                            })),
                     ),
             )
-            .child(self.render_stage(cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(self.render_stage(window, cx)),
+            )
     }
 }
 
@@ -232,6 +292,14 @@ impl Root {
                     }
                 }
                 cx.notify();
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            &picker,
+            window,
+            |_, _, _: &ProfilePickerClosed, window, _| {
+                window.remove_window();
             },
         )
         .detach();
