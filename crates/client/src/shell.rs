@@ -288,6 +288,7 @@ impl WolfshelfApp {
                     .child(
                         Button::new("toggle-theme")
                             .ghost()
+                            .with_size(gpui_kit::component::Size::Size(px(44.0)))
                             .icon(if is_dark {
                                 IconName::Sun
                             } else {
