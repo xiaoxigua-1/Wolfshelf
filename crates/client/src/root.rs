@@ -1,7 +1,14 @@
 //! Window root: the Wolf-profile picker shown before the library, then the
 //! main shell once a profile has been chosen.
 
-use gpui_kit::component::{ActiveTheme, StyledExt as _, button::Button, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme, StyledExt as _,
+    button::Button,
+    h_flex,
+    input::{Input, InputEvent, InputState},
+    v_flex,
+};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
 use wolfshelf_core::wolf::UserProfile;
@@ -17,6 +24,17 @@ pub struct ProfileChosen(pub UserProfile);
 pub struct ProfilePickerClosed;
 
 impl gpui_kit::EventEmitter<ProfileChosen> for ProfileView {}
+/// Emitted when a locked user's password has been verified.
+#[derive(Clone, Debug)]
+pub struct ProfileUnlocked;
+
+impl gpui_kit::EventEmitter<ProfileUnlocked> for ProfileView {}
+
+/// The user whose password is being asked for.
+struct LockedUser {
+    profile: UserProfile,
+    digest: String,
+}
 impl gpui_kit::EventEmitter<ProfilePickerClosed> for ProfileView {}
 
 /// What the picker is doing right now.
@@ -28,7 +46,12 @@ enum PickerStage {
 
 pub struct ProfileView {
     stage: PickerStage,
+    /// Set when the picked user has a password; only that user is shown.
+    locked: Option<LockedUser>,
+    password: Entity<InputState>,
+    error: Option<SharedString>,
     focus_handle: FocusHandle,
+    _subscriptions: Vec<Subscription>,
 }
 
 /// Sizes derived from the viewport so the cards scale with the resolution.
@@ -63,12 +86,77 @@ impl CardMetrics {
 
 impl ProfileView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let password = cx.new(|cx| {
+            InputState::new(window, cx)
+                .masked(true)
+                .placeholder(t!("config.password"))
+        });
+        let mut subscriptions = Vec::new();
+        subscriptions.push(cx.subscribe(
+            &password,
+            |this, _, event: &InputEvent, cx| match event {
+                InputEvent::Change => {
+                    this.error = None;
+                    cx.notify();
+                }
+                InputEvent::PressEnter { .. } => this.submit_password(cx),
+                _ => {}
+            },
+        ));
         let view = Self {
             stage: PickerStage::Loading,
+            locked: None,
+            password,
+            error: None,
             focus_handle: cx.focus_handle(),
+            _subscriptions: subscriptions,
         };
         view.load_profiles(window, cx);
         view
+    }
+
+    /// Switch to the password prompt for a locked user.
+    pub fn begin_unlock(
+        &mut self,
+        profile: UserProfile,
+        digest: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.password
+            .update(cx, |state, cx| state.set_value("", window, cx));
+        self.error = None;
+        self.locked = Some(LockedUser { profile, digest });
+        self.password
+            .update(cx, |state, cx| state.focus(window, cx));
+        cx.notify();
+    }
+
+    /// Verify the typed password; emits [`ProfileUnlocked`] on success.
+    fn submit_password(&mut self, cx: &mut Context<Self>) {
+        let Some(locked) = &self.locked else {
+            return;
+        };
+        let value = self.password.read(cx).value().to_string();
+        if wolfshelf_core::password::verify(&locked.digest, &value) {
+            self.error = None;
+            cx.emit(ProfileUnlocked);
+        } else {
+            log::info!("rejected password for {}", locked.profile.name);
+            self.error = Some(t!("lock.wrong").into());
+            cx.notify();
+        }
+    }
+
+    /// Drop the password prompt and go back to the full user list.
+    pub fn clear_lock(&mut self, cx: &mut Context<Self>) {
+        self.cancel_unlock(cx);
+    }
+
+    fn cancel_unlock(&mut self, cx: &mut Context<Self>) {
+        self.locked = None;
+        self.error = None;
+        cx.notify();
     }
 
     fn load_profiles(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -183,8 +271,85 @@ impl ProfileView {
             }))
     }
 
+    /// The locked user's card, without the click handler (they are already
+    /// picked; the password field below unlocks them).
+    fn locked_card(
+        &self,
+        locked: &LockedUser,
+        metrics: &CardMetrics,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let profile = &locked.profile;
+        let initials: String = profile
+            .name
+            .split_whitespace()
+            .take(2)
+            .filter_map(|word| word.chars().next())
+            .collect();
+        let initials = if initials.is_empty() {
+            "?".to_string()
+        } else {
+            initials.to_uppercase()
+        };
+        let (card_width, card_height, padding, avatar, name_text, initial_text, gap) = (
+            metrics.card_width,
+            metrics.card_height,
+            metrics.card_padding,
+            metrics.avatar,
+            metrics.name_text,
+            metrics.initial_text,
+            metrics.gap,
+        );
+
+        v_flex()
+            .id("locked-profile-card")
+            .w(px(card_width))
+            // Taller than a selectable card: the password field sits inside.
+            .h(px(card_height + crate::ui::scaled_value(56.0)))
+            .gap(px(gap))
+            .items_center()
+            .justify_center()
+            .p(px(padding))
+            .rounded(crate::ui::scaled(16.0))
+            .border_1()
+            .border_color(cx.theme().primary)
+            .child(
+                div()
+                    .size(px(avatar))
+                    .flex_shrink_0()
+                    .rounded_full()
+                    .bg(cx.theme().primary)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(initial_text))
+                    .font_bold()
+                    .text_color(cx.theme().primary_foreground)
+                    .child(initials),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .text_size(px(name_text))
+                    .font_semibold()
+                    .child(profile.name.clone()),
+            )
+            // The password field lives inside the card: the user is already
+            // picked, they only need to unlock it.
+            .child(div().w_full().child(Input::new(&self.password)))
+            .when_some(self.error.clone(), |this, error| {
+                this.child(div().text_xs().text_color(cx.theme().danger).child(error))
+            })
+    }
+
     fn render_stage(&self, cx: &mut Context<Self>) -> AnyElement {
         let metrics = CardMetrics::scaled();
+        if let Some(locked) = &self.locked {
+            return v_flex()
+                .items_center()
+                .child(self.locked_card(locked, &metrics, cx))
+                .into_any_element();
+        }
         match &self.stage {
             PickerStage::Loading => v_flex()
                 .items_center()
@@ -235,6 +400,11 @@ impl Render for ProfileView {
         v_flex()
             .id("profile-root")
             .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                if event.keystroke.key == "escape" && this.locked.is_some() {
+                    this.cancel_unlock(cx);
+                }
+            }))
             .size_full()
             .child(crate::titlebar::render(
                 t!("profile.title"),
@@ -260,14 +430,8 @@ impl Render for ProfileView {
 
 /// What the window is currently showing.
 enum Stage {
-    /// Choosing the Wolf user.
+    /// Choosing the Wolf user (and unlocking them if they have a password).
     Picker,
-    /// The chosen user has a password; waiting for it.
-    Lock {
-        profile: UserProfile,
-        pool: sqlx::SqlitePool,
-        lock: Entity<crate::lock::LockView>,
-    },
     /// Fully loaded app.
     App(Entity<WolfshelfApp>),
 }
@@ -277,6 +441,9 @@ enum Stage {
 pub struct Root {
     picker: Entity<ProfileView>,
     stage: Stage,
+    /// While the picker asks for a password, the already-opened database of
+    /// that user waits here.
+    pending_db: Option<(UserProfile, sqlx::SqlitePool)>,
     focus_handle: FocusHandle,
 }
 
@@ -303,43 +470,27 @@ impl Root {
 
                 match hash {
                     Some(digest) => {
-                        let lock = cx.new(|cx| {
-                            crate::lock::LockView::new(&profile.name, digest, window, cx)
+                        // The picker narrows to that user and asks for the
+                        // password; the opened database waits until it verifies.
+                        this.pending_db = Some((profile.clone(), pool));
+                        this.picker.update(cx, |picker, cx| {
+                            picker.begin_unlock(profile, digest, window, cx)
                         });
-                        cx.subscribe_in(
-                            &lock,
-                            window,
-                            |this, _, _: &crate::lock::Unlocked, window, cx| {
-                                let (profile, pool) = match &this.stage {
-                                    Stage::Lock { profile, pool, .. } => {
-                                        (profile.clone(), pool.clone())
-                                    }
-                                    _ => return,
-                                };
-                                this.enter_app(&profile, pool, window, cx);
-                                cx.notify();
-                            },
-                        )
-                        .detach();
-                        cx.subscribe_in(
-                            &lock,
-                            window,
-                            |this, _, _: &crate::lock::LockCancelled, window, cx| {
-                                this.stage = Stage::Picker;
-                                this.picker
-                                    .update(cx, |picker, cx| picker.reload(window, cx));
-                                cx.notify();
-                            },
-                        )
-                        .detach();
-                        this.stage = Stage::Lock {
-                            profile,
-                            pool,
-                            lock,
-                        };
                     }
                     None => this.enter_app(&profile, pool, window, cx),
                 }
+                cx.notify();
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            &picker,
+            window,
+            |this, _, _: &ProfileUnlocked, window, cx| {
+                let Some((profile, pool)) = this.pending_db.take() else {
+                    return;
+                };
+                this.enter_app(&profile, pool, window, cx);
                 cx.notify();
             },
         )
@@ -355,6 +506,7 @@ impl Root {
         Self {
             picker,
             stage: Stage::Picker,
+            pending_db: None,
             focus_handle: cx.focus_handle(),
         }
     }
@@ -378,8 +530,11 @@ impl Root {
             window,
             |this, _, _: &crate::shell::BackToUsers, window, cx| {
                 this.stage = Stage::Picker;
-                this.picker
-                    .update(cx, |picker, cx| picker.reload(window, cx));
+                this.pending_db = None;
+                this.picker.update(cx, |picker, cx| {
+                    picker.clear_lock(cx);
+                    picker.reload(window, cx);
+                });
                 cx.notify();
             },
         )
@@ -409,7 +564,6 @@ impl Render for Root {
             .text_color(cx.theme().foreground)
             .child(match &self.stage {
                 Stage::Picker => self.picker.clone().into_any_element(),
-                Stage::Lock { lock, .. } => lock.clone().into_any_element(),
                 Stage::App(app) => app.clone().into_any_element(),
             })
     }
