@@ -57,6 +57,9 @@ pub fn open(
         dialog
             .title(title.clone())
             .width(scaled(640.0))
+            // The dialog binds Enter to "confirm"; keep it open so Enter in the
+            // path field only navigates the list below.
+            .on_ok(|_, _, _| false)
             .child(view.clone())
     });
 }
@@ -180,7 +183,8 @@ impl FilePickerView {
         cx.notify();
     }
 
-    /// Navigate (or pick) from the text field, used on Enter.
+    /// Sync the list with what was typed, used on Enter. Never confirms: the
+    /// Enter key must navigate, not submit.
     fn navigate_typed(&mut self, cx: &mut Context<Self>) {
         let typed = self.path_input.read(cx).value().trim().to_string();
         if typed.is_empty() {
@@ -191,7 +195,14 @@ impl FilePickerView {
             self.dir = path;
             self.refresh_entries();
             cx.notify();
-        } else if path.is_file() && self.kind == Kind::File && self.matches_filter(&path) {
+        } else if path.is_file() && self.kind == Kind::File {
+            // Show the file's folder and highlight it in the list.
+            if let Some(parent) = path.parent() {
+                if parent != self.dir {
+                    self.dir = parent.to_path_buf();
+                    self.refresh_entries();
+                }
+            }
             self.selected = Some(path);
             cx.notify();
         } else {
