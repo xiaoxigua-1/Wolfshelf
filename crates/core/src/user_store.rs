@@ -14,9 +14,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::data::Collection;
 
-/// Overrides the directory holding the per-user TOML files.
-const ENV_CONFIG_DIR: &str = "WOLFSHELF_USER_CONFIG_DIR";
-
 /// A game's membership in a collection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Membership {
@@ -37,13 +34,12 @@ pub struct UserSettings {
 }
 
 impl UserSettings {
-    /// Path of a user's cache directory.
-    ///
-    /// The client writes its own config directory, while the admin app (often a
-    /// container with the client's config mounted in) can point elsewhere with
-    /// `WOLFSHELF_USER_CONFIG_DIR`.
+    /// Directory holding the user files: the shared app config directory, so
+    /// the admin container only needs that one directory mounted.
     pub fn config_dir() -> std::path::PathBuf {
-        resolve_config_dir(std::env::var(ENV_CONFIG_DIR).ok().as_deref())
+        crate::settings::Settings::config_path()
+            .and_then(|path| path.parent().map(std::path::Path::to_path_buf))
+            .unwrap_or_else(|| std::path::PathBuf::from("."))
     }
 
     /// Config file for a Wolf profile id: `user-<hash>.toml`.
@@ -101,17 +97,6 @@ impl UserSettings {
         }
         map
     }
-}
-
-/// Pick the user config directory: the env override when set, otherwise the
-/// client's config directory (which itself honours `WOLFSHELF_CLIENT_CONFIG_DIR`).
-fn resolve_config_dir(override_dir: Option<&str>) -> std::path::PathBuf {
-    if let Some(dir) = override_dir.filter(|dir| !dir.trim().is_empty()) {
-        return std::path::PathBuf::from(dir);
-    }
-    crate::settings::Settings::config_path()
-        .and_then(|path| path.parent().map(std::path::Path::to_path_buf))
-        .unwrap_or_else(|| std::path::PathBuf::from("."))
 }
 
 /// Create a collection appended at the end of both orders.
@@ -238,15 +223,6 @@ mod tests {
             "test-{name}-{}",
             crate::util::short_hash(&std::process::id().to_string())
         )
-    }
-
-    #[test]
-    fn config_dir_can_be_overridden() {
-        assert_eq!(
-            resolve_config_dir(Some("/srv/wolfshelf/users")),
-            std::path::PathBuf::from("/srv/wolfshelf/users")
-        );
-        assert_eq!(resolve_config_dir(Some("  ")), resolve_config_dir(None));
     }
 
     #[test]

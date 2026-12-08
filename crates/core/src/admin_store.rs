@@ -3,9 +3,7 @@
 //! The library is small (hundreds of entries), so plain TOML is faster to work
 //! with than a database and keeps the management app's state inspectable. The
 //! records live under `[[games]]` in `wolfshelf-admin.toml`; the browse app
-//! reads that file read-only (path overridable via `WOLFSHELF_LIBRARY_FILE`).
-
-use std::path::PathBuf;
+//! reads that file from the same config directory.
 
 use serde::{Deserialize, Serialize};
 
@@ -153,19 +151,6 @@ impl AdminLibrary {
         }
         settings.save();
     }
-}
-
-/// Path of the library, kept for callers that want to point the browse app at
-/// the admin file explicitly.
-pub fn library_path() -> PathBuf {
-    if let Ok(raw) = std::env::var("WOLFSHELF_LIBRARY_FILE") {
-        let raw = raw.trim();
-        if !raw.is_empty() {
-            return PathBuf::from(raw);
-        }
-    }
-    crate::settings::AdminSettings::config_path()
-        .unwrap_or_else(|| PathBuf::from("wolfshelf-admin.toml"))
 }
 
 #[cfg(test)]

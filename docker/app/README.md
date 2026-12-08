@@ -103,18 +103,16 @@ Notes:
 
 ## Configuration
 
-Both apps store their TOML configs in the container's config directory
-(`$HOME/.config/wolfshelf/default-config.toml` for the client,
-`$HOME/.config/wolfshelf-admin/default-config.toml` for the admin). These
-environment variables relocate that data:
+Both apps keep everything in the same directory, so one mount serves the pair:
 
-| Variable                     | Used by        | Purpose                                                        |
-| ---------------------------- | -------------- | -------------------------------------------------------------- |
-| `WOLFSHELF_CLIENT_CONFIG_DIR`| client         | Directory for the client's settings, database and image cache.  |
-| `WOLFSHELF_ADMIN_CONFIG_DIR` | admin          | Directory for the admin's settings and library database.        |
-| `WOLFSHELF_LIBRARY_FILE`     | client         | Read the game library TOML that the admin app writes.           |
-| `WOLFSHELF_USER_CONFIG_DIR`  | admin          | Directory holding the per-user `user-<hash>.toml` files.        |
+```
+$HOME/.config/wolfshelf/
+  default-config.toml        # client settings
+  wolfshelf-admin.toml       # admin settings + game library (read by the client)
+  user-<hash>.toml           # per-Wolf-user password, collections, membership
+  wolfshelf-client-<hash>.db # play history per profile
+  covers/                    # poster cache
+```
 
-Set them through Wolf's app environment when you mount those paths into the
-container, e.g. so the admin user manager edits the same user configs the
-client reads.
+Mount that directory (or point both apps' `XDG_CONFIG_HOME` at the same host
+folder) and the admin app edits exactly what the client reads.

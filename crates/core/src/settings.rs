@@ -1,28 +1,23 @@
 //! Configuration files, persisted with confy (TOML in the platform config dir).
 //!
-//! Separate files keep the browse app (client), the management app (admin) and
-//! each user from writing each other's state:
+//! Both apps share one directory so a single mount serves the pair; separate
+//! file names keep them (and each user) from writing each other's state:
 //!
-//! - `wolfshelf.toml` — appearance, language and wall/nav ordering (client).
-//! - `wolfshelf-admin.toml` — Wolf connection, appearance and scraper
-//!   credentials (admin).
+//! - `default-config.toml` — appearance, language and wall/nav ordering
+//!   (client); confy's default name.
+//! - `wolfshelf-admin.toml` — Wolf connection, appearance, scraper credentials
+//!   and the game library (admin, read-only for the client).
 //! - `user-<hash>.toml` — per-Wolf-user settings in the same directory:
 //!   password digest, collections and membership (see [`crate::user_store`]).
 //!
-//! The client directory can be overridden with `WOLFSHELF_CLIENT_CONFIG_DIR`
-//! and the admin one with `WOLFSHELF_ADMIN_CONFIG_DIR` (useful when each app
-//! runs in its own readonly container).
+//! The client's database and image cache live in that directory too.
 
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-/// File name confy uses when no explicit config name is given.
-const FILE_NAME: &str = "default-config.toml";
-/// Overrides the client's config directory (config, database and images).
-const ENV_CLIENT_CONFIG_DIR: &str = "WOLFSHELF_CLIENT_CONFIG_DIR";
-/// Overrides the admin's config directory.
-const ENV_ADMIN_CONFIG_DIR: &str = "WOLFSHELF_ADMIN_CONFIG_DIR";
+/// The admin settings, kept beside the client's config.
+const ADMIN_FILE_NAME: &str = "wolfshelf-admin.toml";
 
 /// Settings owned by the browse app (`wolfshelf`), including the collection
 /// orders it maintains itself because it never writes the admin database.
@@ -110,10 +105,7 @@ impl Settings {
 
     /// Path of the config file (used to locate the sibling SQLite database).
     pub fn config_path() -> Option<PathBuf> {
-        config_path(
-            "wolfshelf",
-            std::env::var(ENV_CLIENT_CONFIG_DIR).ok().as_deref(),
-        )
+        confy::get_configuration_file_path("wolfshelf", None).ok()
     }
 }
 
@@ -160,36 +152,22 @@ impl Default for AdminSettings {
 
 impl AdminSettings {
     pub fn load() -> Self {
-        Self::config_path()
-            .and_then(|path| confy::load_path(path).ok())
-            .unwrap_or_default()
+        confy::load_path(Self::config_path()).unwrap_or_default()
     }
 
     pub fn save(&self) {
-        let Some(path) = Self::config_path() else {
-            log::error!("could not determine the admin config path");
-            return;
-        };
-        if let Err(err) = confy::store_path(path, self) {
+        if let Err(err) = confy::store_path(Self::config_path(), self) {
             log::error!("failed to save admin config: {err}");
         }
     }
 
-    pub fn config_path() -> Option<PathBuf> {
-        config_path(
-            "wolfshelf-admin",
-            std::env::var(ENV_ADMIN_CONFIG_DIR).ok().as_deref(),
-        )
+    /// Path of the admin config: beside the client config, so both apps only
+    /// need one config directory mounted.
+    pub fn config_path() -> PathBuf {
+        Settings::config_path()
+            .and_then(|path| path.parent().map(|dir| dir.join(ADMIN_FILE_NAME)))
+            .unwrap_or_else(|| PathBuf::from(ADMIN_FILE_NAME))
     }
-}
-
-/// Config file path for `app`: `override_dir/default-config.toml` when the env
-/// override is set and non-empty, otherwise confy's platform config directory.
-fn config_path(app: &str, override_dir: Option<&str>) -> Option<PathBuf> {
-    if let Some(dir) = override_dir.filter(|dir| !dir.trim().is_empty()) {
-        return Some(PathBuf::from(dir).join(FILE_NAME));
-    }
-    confy::get_configuration_file_path(app, None).ok()
 }
 
 #[cfg(test)]
@@ -235,15 +213,11 @@ mod tests {
     }
 
     #[test]
-    fn config_path_can_be_overridden() {
+    fn admin_config_lives_beside_the_client_config() {
+        let client = Settings::config_path().expect("config dir should resolve");
         assert_eq!(
-            config_path("wolfshelf", Some("/srv/wolfshelf")).unwrap(),
-            PathBuf::from("/srv/wolfshelf").join(FILE_NAME)
-        );
-        // A blank override means "unset" and falls back to confy.
-        assert_eq!(
-            config_path("wolfshelf", Some("  ")),
-            config_path("wolfshelf", None)
+            AdminSettings::config_path(),
+            client.parent().unwrap().join(ADMIN_FILE_NAME)
         );
     }
 }

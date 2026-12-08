@@ -36,7 +36,7 @@ fn main() {
             cx.set_reduce_motion(true);
 
             // The management app owns the library TOML that the browse app
-            // reads (via WOLFSHELF_LIBRARY_FILE).
+            // reads from the same config directory.
             let games = admin_store::AdminLibrary::load();
             log::info!("loaded {} games", games.len());
             cx.set_global(data::GameLibrary {
