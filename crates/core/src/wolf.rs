@@ -91,13 +91,19 @@ pub async fn start_game(
     );
 
     let profiles = client.list_profiles().await?;
-    let profile_id = profile_id
-        .map(str::trim)
-        .filter(|id| !id.is_empty())
-        .and_then(|id| profiles.iter().find(|p| p.id == id))
-        .or_else(|| profiles.first())
-        .map(|p| p.id.clone())
-        .ok_or(WolfError::NoProfile)?;
+    // Never fall back to another user's profile: the lobby (and its state
+    // folder) must belong to the profile that picked the game.
+    let profile_id = match profile_id.map(str::trim).filter(|id| !id.is_empty()) {
+        Some(id) => profiles
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| p.id.clone())
+            .ok_or(WolfError::NoProfile)?,
+        None => profiles
+            .first()
+            .map(|p| p.id.clone())
+            .ok_or(WolfError::NoProfile)?,
+    };
 
     // Reuse a render node from any configured app (all share the same GPU).
     let render_node = client
@@ -148,10 +154,11 @@ pub async fn start_game(
     };
     log::debug!("runner {name}: {runner:?}");
 
-    // Remove any stale lobby for this runner first (a previous failed setup can
-    // leave a broken lobby behind), then create a fresh one below.
+    // Remove any stale lobby of *this user* for this runner first (a previous
+    // failed setup can leave a broken lobby behind), then create a fresh one.
+    // Other profiles' lobbies must be left alone.
     for lobby in client.list_lobbies().await.unwrap_or_default() {
-        if matches!(&lobby.runner, Runner::Docker { name: n, .. } if n == &name) {
+        if is_users_game_lobby(&lobby, &profile_id, &name) {
             log::debug!("stopping stale lobby {} for runner {name}", lobby.id);
             let _ = client
                 .stop_lobby(&StopLobbyEvent {
@@ -208,7 +215,11 @@ pub async fn start_game(
 
 /// Re-join the running lobby for a game with the current stream session (used
 /// after the Moonlight client reconnects).
-pub async fn reconnect_game(settings: &AdminSettings, game: &Game) -> Result<(), WolfError> {
+pub async fn reconnect_game(
+    settings: &AdminSettings,
+    profile_id: &str,
+    game: &Game,
+) -> Result<(), WolfError> {
     let configured = resolve_session_id();
     let client = build_client(settings)?;
     let name = runner_name(&game.id);
@@ -216,7 +227,7 @@ pub async fn reconnect_game(settings: &AdminSettings, game: &Game) -> Result<(),
         .list_lobbies()
         .await?
         .into_iter()
-        .find(|l| matches!(&l.runner, Runner::Docker { name: n, .. } if n == &name))
+        .find(|l| is_users_game_lobby(l, profile_id, &name))
         .ok_or_else(|| {
             log::warn!("reconnect {}: no lobby for runner {name}", game.id);
             WolfError::NoLobby
@@ -392,15 +403,27 @@ pub fn runner_name(game_id: &str) -> String {
     format!("wolfshelf-{}", sanitize(game_id))
 }
 
-/// Which of `game_ids` currently have a running Wolf lobby/container.
+/// Whether a lobby belongs to `profile_id` and runs the given docker runner.
+///
+/// Every lobby is owned by the Wolf profile that started it, so status,
+/// reconnect and stop must only consider this user's lobbies.
+fn is_users_game_lobby(lobby: &wolf_api::Lobby, profile_id: &str, runner: &str) -> bool {
+    lobby.started_by_profile_id == profile_id
+        && matches!(&lobby.runner, Runner::Docker { name, .. } if name == runner)
+}
+
+/// Which of `game_ids` currently have a running Wolf lobby/container started
+/// by `profile_id` (other users' sessions are ignored).
 pub async fn running_games(
     settings: &AdminSettings,
+    profile_id: &str,
     game_ids: &[String],
 ) -> Result<Vec<String>, WolfError> {
     let client = build_client(settings)?;
     let lobbies = client.list_lobbies().await?;
     let running: HashSet<&str> = lobbies
         .iter()
+        .filter(|lobby| lobby.started_by_profile_id == profile_id)
         .filter_map(|lobby| match &lobby.runner {
             Runner::Docker { name, .. } => Some(name.as_str()),
             _ => None,
@@ -414,12 +437,16 @@ pub async fn running_games(
         .collect())
 }
 
-/// Stop the Wolf lobby (and therefore the container) for a game.
-pub async fn stop_game(settings: &AdminSettings, game: &Game) -> Result<(), WolfError> {
+/// Stop this user's Wolf lobby (and therefore the container) for a game.
+pub async fn stop_game(
+    settings: &AdminSettings,
+    profile_id: &str,
+    game: &Game,
+) -> Result<(), WolfError> {
     let client = build_client(settings)?;
     let name = runner_name(&game.id);
     for lobby in client.list_lobbies().await? {
-        if matches!(&lobby.runner, Runner::Docker { name: n, .. } if n == &name) {
+        if is_users_game_lobby(&lobby, profile_id, &name) {
             log::info!("stopping lobby {} for game {}", lobby.id, game.id);
             client
                 .stop_lobby(&StopLobbyEvent {
@@ -739,6 +766,32 @@ fn resolve_game_launch_target(game: &Game) -> Option<(PathBuf, Option<PathBuf>)>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_matches_the_users_game_lobby() {
+        let lobby = wolf_api::Lobby {
+            id: "l1".into(),
+            name: "Game".into(),
+            icon_png_path: None,
+            multi_user: false,
+            started_by_profile_id: "user-a".into(),
+            pin_required: false,
+            stop_when_everyone_leaves: false,
+            runner: Runner::Docker {
+                name: "wolfshelf-RJ1".into(),
+                image: "img".into(),
+                mounts: Vec::new(),
+                env: Vec::new(),
+                devices: Vec::new(),
+                ports: Vec::new(),
+                base_create_json: None,
+            },
+            connected_sessions: Vec::new(),
+        };
+        assert!(is_users_game_lobby(&lobby, "user-a", "wolfshelf-RJ1"));
+        assert!(!is_users_game_lobby(&lobby, "user-b", "wolfshelf-RJ1"));
+        assert!(!is_users_game_lobby(&lobby, "user-a", "wolfshelf-RJ2"));
+    }
 
     #[test]
     fn sanitize_keeps_ascii_and_hashes_others() {

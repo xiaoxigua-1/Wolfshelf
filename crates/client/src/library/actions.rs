@@ -75,11 +75,12 @@ impl LibraryView {
         };
         let game_id = game.id.clone();
         let settings = crate::settings::AdminSettings::load();
+        let profile_id = cx.global::<data::ActiveUser>().id.clone();
         log::info!("stopping game {game_id}");
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    crate::runtime::block_on(crate::wolf::stop_game(&settings, &game))
+                    crate::runtime::block_on(crate::wolf::stop_game(&settings, &profile_id, &game))
                 })
                 .await;
             match result {
@@ -111,11 +112,16 @@ impl LibraryView {
         };
         let game_id = game.id.clone();
         let settings = crate::settings::AdminSettings::load();
+        let profile_id = cx.global::<data::ActiveUser>().id.clone();
         log::info!("reconnecting game {game_id}");
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    crate::runtime::block_on(crate::wolf::reconnect_game(&settings, &game))
+                    crate::runtime::block_on(crate::wolf::reconnect_game(
+                        &settings,
+                        &profile_id,
+                        &game,
+                    ))
                 })
                 .await;
             match result {
@@ -152,9 +158,12 @@ impl LibraryView {
         self.syncing = true;
         let prev_active: HashSet<String> = self.sessions.keys().cloned().collect();
         let pool = crate::db::client_pool(cx);
+        let profile_id = cx.global::<data::ActiveUser>().id.clone();
         cx.spawn(async move |this, cx| {
             let reconcile = cx
-                .background_spawn(async move { reconcile_sessions(&pool, &ids, &prev_active) })
+                .background_spawn(async move {
+                    reconcile_sessions(&pool, &profile_id, &ids, &prev_active)
+                })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 view.syncing = false;
@@ -789,11 +798,14 @@ impl LibraryView {
 
 fn reconcile_sessions(
     pool: &sqlx::SqlitePool,
+    profile_id: &str,
     game_ids: &[String],
     prev_active: &HashSet<String>,
 ) -> Option<Reconcile> {
     let settings = crate::settings::AdminSettings::load();
-    let running = crate::runtime::block_on(crate::wolf::running_games(&settings, game_ids)).ok()?;
+    let running =
+        crate::runtime::block_on(crate::wolf::running_games(&settings, profile_id, game_ids))
+            .ok()?;
     let running_set: HashSet<String> = running.iter().cloned().collect();
     let open = crate::runtime::block_on(crate::db::open_sessions(pool)).unwrap_or_default();
     let now = chrono::Utc::now();
