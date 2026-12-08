@@ -80,9 +80,8 @@ ENV DEBIAN_FRONTEND=noninteractive
 #   fonts-noto-cjk
 # D-Bus session bus (both apps run under dbus-run-session):
 #   dbus dbus-user-session
-# File picker (admin app only, it has file dialogs):
-#   xdg-desktop-portal xdg-desktop-portal-gtk
-#   adwaita-icon-theme shared-mime-info -> GTK dialog icons and mime types
+# File dialogs are drawn by the app itself (gpui-kit), so no xdg-desktop-portal
+# or GTK is needed at runtime.
 ARG REQUIRED_PACKAGES="\
     mesa-vulkan-drivers libvulkan1 libgbm1 libegl1 libgles2 libgl1-mesa-dri \
     libnvidia-egl-wayland1 libnvidia-egl-gbm1 \
@@ -91,40 +90,21 @@ ARG REQUIRED_PACKAGES="\
     fontconfig fonts-noto-cjk \
     dbus dbus-user-session \
     "
-ARG PORTAL_PACKAGES="\
-    xdg-desktop-portal xdg-desktop-portal-gtk \
-    adwaita-icon-theme shared-mime-info \
-    "
 
 # The kisak-mesa PPA provides a newer Mesa build.
 # If you do not need the newest driver, this whole block can be replaced with:
 #   RUN apt-get update -y && \
 #       apt-get install -y --no-install-recommends $REQUIRED_PACKAGES && \
 #       rm -rf /var/lib/apt/lists/*
-ARG APP=client
 RUN apt-get update -y && \
     apt-get install -y --no-install-recommends software-properties-common && \
     add-apt-repository -y ppa:kisak/kisak-mesa && \
     apt-get update -y && \
-    PACKAGES="$REQUIRED_PACKAGES"; \
-    if [ "$APP" = "admin" ]; then PACKAGES="$PACKAGES $PORTAL_PACKAGES"; fi; \
-    apt-get install -y --no-install-recommends $PACKAGES && \
+    apt-get install -y --no-install-recommends $REQUIRED_PACKAGES && \
     apt-get remove -y --purge software-properties-common && \
     apt-get autoremove -y && \
     rm -f /etc/apt/sources.list.d/kisak-ubuntu-kisak-mesa-*.sources && \
     rm -rf /var/lib/apt/lists/*
-
-#################################
-# xdg-desktop-portal configuration
-#################################
-# Without a full desktop environment, explicitly select the GTK backend so the
-# file picker works.
-RUN if [ "$APP" = "admin" ]; then \
-        mkdir -p /usr/share/xdg-desktop-portal && \
-        printf '[preferred]\ndefault=gtk\n' > /usr/share/xdg-desktop-portal/portals.conf; \
-    fi
-
-ENV XDG_CURRENT_DESKTOP=GNOME
 
 # C.UTF-8 is sufficient; the locales package is not required.
 ENV LANG=C.UTF-8
@@ -134,8 +114,8 @@ ENV PUID=0 \
     PGID=0 \
     UNAME="root"
 
-# Tells the launcher whether to start the xdg-desktop-portal services.
-ENV WOLFSHELF_APP=${APP}
+# Declared again in this stage because build args are per stage.
+ARG APP=client
 # Makes it easy to see which GUI an image was built with:
 #   podman inspect --format '{{index .Config.Labels "wolfshelf.app"}}' <image>
 LABEL wolfshelf.app=${APP}
@@ -146,8 +126,6 @@ LABEL wolfshelf.app=${APP}
 COPY --chmod=755 docker/app/scripts/launch-comp.sh /opt/gow/launch-comp.sh
 COPY --chmod=755 docker/app/scripts/startup.sh /opt/gow/startup.sh
 COPY --chmod=755 docker/app/scripts/startup-app.sh /opt/gow/startup-app.sh
-COPY docker/app/config /opt/gow/config
-
 COPY docker/app/overlay /
 
 # The selected GPUI binary produced by the build stage.

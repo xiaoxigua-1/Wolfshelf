@@ -10,9 +10,8 @@ selects which one:
 | `client` (default) | `crates/client` | `wolfshelf`        |
 | `admin`       | `crates/admin`  | `wolfshelf-admin`        |
 
-The admin build additionally installs and starts `xdg-desktop-portal` /
-`xdg-desktop-portal-gtk` for its file picker; the client build does not need
-them.
+File and folder dialogs are drawn by the app itself (a gpui-kit picker), so
+neither app needs `xdg-desktop-portal` or GTK at runtime.
 
 The build has two stages:
 
@@ -21,9 +20,8 @@ The build has two stages:
    (`cargo build ... -p wolfshelf-client -p wolfshelf-admin`), then copies the
    binary selected by `APP` under a fixed name. Switching `APP` therefore only
    re-runs that tiny copy step, not the compile.
-2. **runtime** — the Wolf base image with Mesa set up (plus the portal packages
-   for `APP=admin`), with the binary copied to `/usr/local/bin/wolfshelf-app`.
-   `scripts/startup-app.sh` launches it.
+2. **runtime** — the Wolf base image with Mesa set up, with the binary copied
+   to `/usr/local/bin/wolfshelf-app`. `scripts/startup-app.sh` launches it.
 
 ## Prerequisites
 
@@ -42,7 +40,7 @@ Run from the repository root:
 # Client GUI (default)
 docker build -f docker/app/Dockerfile -t wolfshelf-client:latest .
 
-# Admin GUI (adds the xdg-desktop-portal file picker)
+# Admin GUI
 docker build -f docker/app/Dockerfile --build-arg APP=admin -t wolfshelf-admin:latest .
 ```
 
@@ -88,7 +86,7 @@ Notes:
 | `Dockerfile`                  | Multi-stage build and runtime setup                  |
 | `scripts/startup.sh`          | Wolf entrypoint; delegates to `startup-app.sh`       |
 | `scripts/startup-app.sh`      | Launches `wolfshelf-app` via the launcher            |
-| `scripts/launch-comp.sh`      | `launcher()` helper: D-Bus session; portal for `APP=admin` |
+| `scripts/launch-comp.sh`      | `launcher()` helper: starts a D-Bus session |
 
 ## Troubleshooting
 

@@ -11,8 +11,4 @@ mv -n /root/* /home/retro/
 rm -rf /root
 ln -s /home/retro/ /root
 
-# Seed the app config directory (e.g. the GTK settings shipped in the image).
-mkdir -p /root/.config
-mv -n /opt/gow/config/* /root/.config
-
 shopt -u dotglob nullglob
