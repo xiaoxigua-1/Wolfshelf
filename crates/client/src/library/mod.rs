@@ -242,8 +242,6 @@ pub struct LibraryView {
     pub collection_sort_mode: bool,
     collection_sort_order: Vec<String>,
     /// Detail-view history for the titlebar back/forward buttons.
-    detail_back: Vec<Option<String>>,
-    detail_forward: Vec<Option<String>>,
     /// Collection currently being dragged in sort mode.
     collection_sort_dragging: Option<String>,
     /// Last hovered (target id, insert-after) so repeated moves are ignored.
@@ -327,8 +325,6 @@ impl LibraryView {
             nav_group_bounds: HashMap::new(),
             collection_sort_mode: false,
             collection_sort_order: Vec::new(),
-            detail_back: Vec::new(),
-            detail_forward: Vec::new(),
             collection_sort_dragging: None,
             collection_sort_hover: None,
             collection_sort_scroll: ScrollHandle::new(),

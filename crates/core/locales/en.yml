@@ -5,10 +5,9 @@ profile.title: "Select User"
 profile.loading: "Loading profiles…"
 profile.none: "No Wolf profiles found"
 
-app.idle: "Idle"
+shell.title: "Select Game"
+nav.select_user: "Select user"
 app.steam_not_ready: "Steam import is not wired up yet."
-logs.title: "Logs"
-logs.view: "View logs"
 theme.to_light: "Switch to light mode"
 theme.to_dark: "Switch to dark mode"
 

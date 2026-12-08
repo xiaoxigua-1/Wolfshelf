@@ -5,10 +5,9 @@ profile.title: "ユーザーを選択"
 profile.loading: "プロファイルを読み込み中…"
 profile.none: "Wolf プロファイルが見つかりません"
 
-app.idle: "アイドル"
+shell.title: "ゲームを選択"
+nav.select_user: "ユーザーを選択"
 app.steam_not_ready: "Steam インポートはまだ実装されていません。"
-logs.title: "ログ"
-logs.view: "ログを表示"
 theme.to_light: "ライトモードに切り替え"
 theme.to_dark: "ダークモードに切り替え"
 

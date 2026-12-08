@@ -5,13 +5,26 @@ use crate::config::ConfigView;
 use crate::library::LibraryView;
 use crate::record::RecordView;
 use gpui_kit::assets::IconName;
+use gpui_kit::base::InteractiveElementExt as _;
 use gpui_kit::component::{
-    ActiveTheme, Disableable as _, Icon, Sizable as _, StyledExt, Theme, ThemeMode, WindowExt,
+    ActiveTheme, Icon, Sizable as _, StyledExt, Theme, ThemeMode, WindowExt,
     button::{Button, ButtonVariants as _},
     h_flex, v_flex,
 };
-use gpui_kit::{base::InteractiveElementExt as _, *};
+use gpui_kit::*;
 use rust_i18n::t;
+
+/// Emitted when the user asks to go back to the Wolf user picker.
+#[derive(Clone, Debug)]
+pub struct BackToUsers;
+
+impl gpui_kit::EventEmitter<BackToUsers> for WolfshelfApp {}
+
+/// Emitted when the user closes the app from its title bar.
+#[derive(Clone, Debug)]
+pub struct CloseApp;
+
+impl gpui_kit::EventEmitter<CloseApp> for WolfshelfApp {}
 
 /// Open the client database for a Wolf profile and load its library: game
 /// definitions from the admin TOML, then this user's play state, collections
@@ -105,8 +118,6 @@ pub enum Page {
 
 pub struct WolfshelfApp {
     page: Page,
-    back: Vec<Page>,
-    forward: Vec<Page>,
     focus_handle: FocusHandle,
     library: Entity<LibraryView>,
     record: Entity<RecordView>,
@@ -117,8 +128,6 @@ impl WolfshelfApp {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self {
             page: Page::Library,
-            back: Vec::new(),
-            forward: Vec::new(),
             focus_handle: cx.focus_handle(),
             library: cx.new(|cx| LibraryView::new(window, cx)),
             record: cx.new(|cx| RecordView::new(window, cx)),
@@ -130,41 +139,11 @@ impl WolfshelfApp {
         if self.page == page {
             return;
         }
-        self.back.push(self.page);
-        self.forward.clear();
         self.page = page;
         if page == Page::Record {
             self.record.update(cx, |view, cx| view.reload(cx));
         }
         cx.notify();
-    }
-
-    fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.page == Page::Library && self.library.read(cx).can_go_back() {
-            self.library
-                .update(cx, |library, cx| library.go_back(window, cx));
-            cx.notify();
-            return;
-        }
-        if let Some(page) = self.back.pop() {
-            self.forward.push(self.page);
-            self.page = page;
-            cx.notify();
-        }
-    }
-
-    fn go_forward(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.page == Page::Library && self.library.read(cx).can_go_forward() {
-            self.library
-                .update(cx, |library, cx| library.go_forward(window, cx));
-            cx.notify();
-            return;
-        }
-        if let Some(page) = self.forward.pop() {
-            self.back.push(self.page);
-            self.page = page;
-            cx.notify();
-        }
     }
 
     fn nav_button(
@@ -240,213 +219,117 @@ impl WolfshelfApp {
             )))
     }
 
-    fn render_titlebar(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn render_titlebar(&self, cx: &mut Context<Self>) -> Div {
         let is_dark = cx.theme().mode == ThemeMode::Dark;
-        let library = self.library.read(cx);
+        let selecting = self.page == Page::Library && self.library.read(cx).selecting;
 
-        let mut bar = h_flex()
+        let left = h_flex().gap_2().items_center().child(
+            Button::new("back-to-users")
+                .ghost()
+                .icon(IconName::House)
+                .tooltip(t!("nav.select_user"))
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(BackToUsers))),
+        );
+
+        let left = if self.page == Page::Library {
+            let lib_select = self.library.downgrade();
+            left.child(
+                Button::new("select-mode")
+                    .ghost()
+                    .icon(IconName::Check)
+                    .tooltip(if selecting {
+                        t!("selection.exit")
+                    } else {
+                        t!("selection.enter")
+                    })
+                    .toggled(selecting)
+                    .on_click(move |_, _, cx| {
+                        if let Some(lib) = lib_select.upgrade() {
+                            lib.update(cx, |lib, cx| {
+                                if lib.selecting {
+                                    lib.cancel_selection(cx)
+                                } else {
+                                    lib.start_selection(cx)
+                                }
+                            });
+                        }
+                    }),
+            )
+        } else {
+            left
+        };
+
+        h_flex()
+            .relative()
             .h(px(50.0))
             .flex_shrink_0()
             .items_center()
-            .gap_2()
+            .justify_center()
             .px_3()
             .border_b_1()
             .border_color(cx.theme().border)
+            // Drag layer behind the controls (the buttons stay clickable above it).
             .child(
-                Button::new("back")
-                    .ghost()
-                    .icon(IconName::ArrowLeft)
-                    .disabled(
-                        self.back.is_empty()
-                            && !(self.page == Page::Library && library.can_go_back()),
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| this.go_back(window, cx))),
+                div()
+                    .id("titlebar-drag")
+                    .absolute()
+                    .inset_0()
+                    .on_mouse_down(MouseButton::Left, |_, window, _| {
+                        window.start_window_move();
+                    })
+                    .on_double_click(|_, window, _| window.zoom_window()),
             )
-            .child(
-                Button::new("forward")
-                    .ghost()
-                    .icon(IconName::ArrowRight)
-                    .disabled(
-                        self.forward.is_empty()
-                            && !(self.page == Page::Library && library.can_go_forward()),
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| this.go_forward(window, cx))),
-            );
-
-        if self.page == Page::Library {
-            let lib_home = self.library.downgrade();
-            let lib_select = self.library.downgrade();
-            let selecting = library.selecting;
-
-            bar = bar
-                .child(
-                    Button::new("library-home")
-                        .ghost()
-                        .icon(IconName::House)
-                        .tooltip(t!("library.home"))
-                        .on_click(move |_, _, cx| {
-                            if let Some(lib) = lib_home.upgrade() {
-                                lib.update(cx, |l, cx| l.go_home(cx));
-                            }
-                        }),
-                )
-                .child(
-                    Button::new("select-mode")
-                        .ghost()
-                        .icon(IconName::Check)
-                        .tooltip(if selecting {
-                            t!("selection.exit")
-                        } else {
-                            t!("selection.enter")
-                        })
-                        .toggled(selecting)
-                        .on_click(move |_, _, cx| {
-                            if let Some(lib) = lib_select.upgrade() {
-                                lib.update(cx, |lib, cx| {
-                                    if lib.selecting {
-                                        lib.cancel_selection(cx)
-                                    } else {
-                                        lib.start_selection(cx)
-                                    }
-                                });
-                            }
-                        }),
-                );
-        }
-
-        // Draggable spacer (window move region).
-        bar = bar.child(
-            div()
-                .id("titlebar-drag")
-                .flex_1()
-                .h_full()
-                .on_mouse_down(MouseButton::Left, |_, window, _| {
-                    window.start_window_move();
-                })
-                .on_double_click(|_, window, _| window.zoom_window()),
-        );
-
-        // Right-side status + utilities.
-        bar = bar
+            // Left controls are anchored so the centred title is unaffected.
+            .child(left.absolute().left_3().top_0().h_full())
+            .child(div().text_base().font_semibold().child(t!("shell.title")))
+            // Right side: theme toggle + close (styled like the user picker's).
             .child(
                 h_flex()
-                    .gap_2()
+                    .absolute()
+                    .right_3()
+                    .top_0()
+                    .h_full()
                     .items_center()
-                    .px_2()
-                    .py_1()
-                    .rounded(px(6.0))
-                    .bg(cx.theme().secondary)
-                    .child(div().w(px(8.0)).h(px(8.0)).rounded_full().bg(hsla(
-                        150.0 / 360.0,
-                        0.6,
-                        0.45,
-                        1.0,
-                    )))
-                    .child(div().text_xs().child(t!("app.idle"))),
-            )
-            .child(
-                Button::new("view-logs")
-                    .ghost()
-                    .icon(IconName::FileText)
-                    .tooltip(t!("logs.view"))
-                    .on_click(|_, window, cx| {
-                        window.open_dialog(cx, |dialog, _, _| {
-                            dialog.title(t!("logs.title")).child(
-                                v_flex()
-                                    .gap_1()
-                                    .text_xs()
-                                    .font_family("monospace")
-                                    .child("[INFO] wolfshelf started")
-                                    .child("[INFO] library loaded: 18 games")
-                                    .child("[INFO] monitor: idle"),
-                            )
-                        });
-                    }),
-            )
-            .child(
-                Button::new("toggle-theme")
-                    .ghost()
-                    .icon(if is_dark {
-                        IconName::Sun
-                    } else {
-                        IconName::Moon
-                    })
-                    .tooltip(if is_dark {
-                        t!("theme.to_light")
-                    } else {
-                        t!("theme.to_dark")
-                    })
-                    .on_click(move |_, _, cx| {
-                        Theme::change(
-                            if is_dark {
-                                ThemeMode::Light
+                    .gap_1()
+                    .child(
+                        Button::new("toggle-theme")
+                            .ghost()
+                            .icon(if is_dark {
+                                IconName::Sun
                             } else {
-                                ThemeMode::Dark
-                            },
-                            None,
-                            cx,
-                        );
-                    }),
-            );
-
-        // Window controls (always visible).
-        let maximized = window.is_maximized();
-        bar.child(
-            h_flex()
-                .ml_2()
-                .child(window_button("win-min", IconName::Minus, false, |window| {
-                    window.minimize_window();
-                }))
-                .child(window_button(
-                    "win-max",
-                    if maximized {
-                        IconName::WindowRestore
-                    } else {
-                        IconName::WindowMaximize
-                    },
-                    false,
-                    |window| window.zoom_window(),
-                ))
-                .child(window_button(
-                    "win-close",
-                    IconName::Close,
-                    true,
-                    |window| {
-                        window.remove_window();
-                    },
-                )),
-        )
+                                IconName::Moon
+                            })
+                            .tooltip(if is_dark {
+                                t!("theme.to_light")
+                            } else {
+                                t!("theme.to_dark")
+                            })
+                            .on_click(|_, _, cx| {
+                                Theme::change(
+                                    if cx.theme().mode == ThemeMode::Dark {
+                                        ThemeMode::Light
+                                    } else {
+                                        ThemeMode::Dark
+                                    },
+                                    None,
+                                    cx,
+                                );
+                            }),
+                    )
+                    .child(
+                        Button::new("close-app")
+                            .ghost()
+                            .with_size(gpui_kit::component::Size::Size(px(44.0)))
+                            .icon(Icon::new(IconName::CircleX).text_color(cx.theme().danger))
+                            .tooltip(t!("common.close"))
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(CloseApp))),
+                    ),
+            )
     }
 }
 
-fn window_button(
-    id: &'static str,
-    icon: IconName,
-    danger: bool,
-    action: impl Fn(&mut Window) + 'static,
-) -> Stateful<Div> {
-    div()
-        .id(id)
-        .w(px(36.0))
-        .h(px(30.0))
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .hover(move |s| {
-            if danger {
-                s.bg(hsla(0.0, 0.7, 0.5, 0.8))
-                    .text_color(hsla(0.0, 0.0, 1.0, 1.0))
-            } else {
-                s.bg(hsla(0.0, 0.0, 0.5, 0.25))
-            }
-        })
-        .child(Icon::new(icon).small())
-        .on_click(move |_, window, _| action(window))
-}
-
 impl Render for WolfshelfApp {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let content: AnyElement = match self.page {
             Page::Library => self.library.clone().into_any_element(),
             Page::Record => self.record.clone().into_any_element(),
@@ -481,7 +364,7 @@ impl Render for WolfshelfApp {
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .child(self.render_titlebar(window, cx))
+                    .child(self.render_titlebar(cx))
                     .child(div().flex_1().min_h_0().overflow_hidden().child(content)),
             )
     }

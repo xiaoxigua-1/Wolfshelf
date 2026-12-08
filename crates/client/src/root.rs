@@ -103,6 +103,14 @@ impl ProfileView {
         cx.notify();
     }
 
+    /// Re-fetch the profiles (used when coming back from the app so a profile
+    /// added in Wolf meanwhile shows up).
+    pub fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.stage = Stage::Loading;
+        cx.notify();
+        self.load_profiles(window, cx);
+    }
+
     fn retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.stage = Stage::Loading;
         cx.notify();
@@ -283,14 +291,11 @@ impl Render for ProfileView {
 }
 
 /// Window root: shows the profile picker until one is chosen, then the app.
+/// The picker stays alive so the app can return to it.
 pub struct Root {
-    stage: RootStage,
+    picker: Entity<ProfileView>,
+    app: Option<Entity<WolfshelfApp>>,
     focus_handle: FocusHandle,
-}
-
-enum RootStage {
-    Picking(Entity<ProfileView>),
-    App(Entity<WolfshelfApp>),
 }
 
 impl Root {
@@ -300,20 +305,39 @@ impl Root {
             &picker,
             window,
             |this, _, event: &ProfileChosen, window, cx| {
-                if matches!(this.stage, RootStage::App(_)) {
+                if this.app.is_some() {
                     return;
                 }
                 let profile = event.0.clone();
                 match crate::shell::start_session(&profile.id, &profile.name, cx) {
                     Ok(()) => {
                         let app = cx.new(|cx| WolfshelfApp::new(window, cx));
-                        this.stage = RootStage::App(app);
+                        // Returning to the picker drops the app and refetches
+                        // the profile list.
+                        cx.subscribe_in(
+                            &app,
+                            window,
+                            |this, _, _: &crate::shell::BackToUsers, window, cx| {
+                                this.app = None;
+                                this.picker
+                                    .update(cx, |picker, cx| picker.reload(window, cx));
+                                cx.notify();
+                            },
+                        )
+                        .detach();
+                        cx.subscribe_in(
+                            &app,
+                            window,
+                            |_, _, _: &crate::shell::CloseApp, window, _| {
+                                window.remove_window();
+                            },
+                        )
+                        .detach();
+                        this.app = Some(app);
                     }
                     Err(err) => {
                         log::error!("failed to open client database for {profile:?}: {err}");
-                        if let RootStage::Picking(picker) = &this.stage {
-                            picker.update(cx, |picker, cx| picker.fail(err, cx));
-                        }
+                        this.picker.update(cx, |picker, cx| picker.fail(err, cx));
                     }
                 }
                 cx.notify();
@@ -329,7 +353,8 @@ impl Root {
         )
         .detach();
         Self {
-            stage: RootStage::Picking(picker),
+            picker,
+            app: None,
             focus_handle: cx.focus_handle(),
         }
     }
@@ -343,9 +368,9 @@ impl Render for Root {
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(match &self.stage {
-                RootStage::Picking(picker) => picker.clone().into_any_element(),
-                RootStage::App(app) => app.clone().into_any_element(),
+            .child(match &self.app {
+                Some(app) => app.clone().into_any_element(),
+                None => self.picker.clone().into_any_element(),
             })
     }
 }

@@ -5,10 +5,9 @@ profile.title: "選擇使用者"
 profile.loading: "正在載入使用者…"
 profile.none: "找不到任何 Wolf 使用者"
 
-app.idle: "閒置"
+shell.title: "選擇遊戲"
+nav.select_user: "選擇使用者"
 app.steam_not_ready: "Steam 匯入功能尚未完成。"
-logs.title: "日誌"
-logs.view: "檢視日誌"
 theme.to_light: "切換為淺色模式"
 theme.to_dark: "切換為深色模式"
 
