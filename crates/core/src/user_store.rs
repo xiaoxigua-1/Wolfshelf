@@ -22,9 +22,31 @@ pub struct Membership {
 }
 
 /// Per-user client state.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UserSettings {
+    /// Whether this user's interface uses the dark theme.
+    pub dark_mode: bool,
+    /// Whether the game wall leads with the recent games row.
+    pub show_recent: bool,
+    /// Whether playtime is shown on cards and the detail page.
+    pub show_playtime: bool,
+    /// Whether UI animations (chart loading, tab transitions, …) are enabled.
+    pub animations_enabled: bool,
+    /// Whether charts respond to hover (tooltips/highlight).
+    pub chart_interactions_enabled: bool,
+    /// UI language label (matches the Config page Select).
+    pub language: String,
+    /// Sort mode for the game wall's synthetic All games section.
+    pub wall_all_sort: String,
+    /// Position of the All games section among the wall's collections.
+    pub wall_all_position: i64,
+    /// Explicit wall ordering of collection ids; missing ids fall back to the
+    /// collection's own `sort` value.
+    pub wall_order: Vec<String>,
+    /// Explicit nav ordering of collection ids; missing ids fall back to the
+    /// collection's own `nav_sort` value.
+    pub nav_order: Vec<String>,
     /// PBKDF2 digest (see [`crate::password`]); `None` = no password.
     pub password_hash: Option<String>,
     /// User-defined collections.
@@ -33,13 +55,31 @@ pub struct UserSettings {
     pub membership: Vec<Membership>,
 }
 
+impl Default for UserSettings {
+    fn default() -> Self {
+        Self {
+            dark_mode: true,
+            show_recent: true,
+            show_playtime: true,
+            animations_enabled: true,
+            chart_interactions_enabled: true,
+            language: "English".to_string(),
+            wall_all_sort: "name".to_string(),
+            wall_all_position: 1_000_000,
+            wall_order: Vec::new(),
+            nav_order: Vec::new(),
+            password_hash: None,
+            collections: Vec::new(),
+            membership: Vec::new(),
+        }
+    }
+}
+
 impl UserSettings {
     /// Directory holding the user files: the shared app config directory, so
     /// the admin container only needs that one directory mounted.
     pub fn config_dir() -> std::path::PathBuf {
-        crate::settings::Settings::config_path()
-            .and_then(|path| path.parent().map(std::path::Path::to_path_buf))
-            .unwrap_or_else(|| std::path::PathBuf::from("."))
+        crate::settings::config_dir()
     }
 
     /// Config file for a Wolf profile id: `user-<hash>.toml`.
@@ -247,10 +287,7 @@ mod tests {
                 .starts_with("user-"),
             "unexpected file name: {path:?}"
         );
-        assert_eq!(
-            path.parent(),
-            crate::settings::Settings::config_path().unwrap().parent()
-        );
+        assert_eq!(path.parent(), Some(crate::settings::config_dir().as_path()));
     }
 
     #[test]

@@ -4,11 +4,9 @@
 
 use std::path::PathBuf;
 
-/// Directory holding cached cover images (sibling of the confy config file).
+/// Directory holding cached cover images, beside the config files.
 pub fn covers_dir() -> PathBuf {
-    crate::settings::Settings::config_path()
-        .and_then(|p| p.parent().map(|d| d.join("covers")))
-        .unwrap_or_else(|| PathBuf::from("covers"))
+    crate::settings::config_dir().join("covers")
 }
 
 /// Resolve a game's cover file: the stored path when it exists on disk,

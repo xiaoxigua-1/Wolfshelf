@@ -59,6 +59,10 @@ pub fn start_session(profile_id: &str, profile_name: &str, cx: &mut App) -> Resu
         collections,
         membership,
     });
+    // Appearance and language are per user.
+    crate::theme::apply_mode(user.dark_mode, cx);
+    rust_i18n::set_locale(crate::settings::locale_code(&user.language));
+    cx.set_reduce_motion(!user.animations_enabled);
     Ok(())
 }
 

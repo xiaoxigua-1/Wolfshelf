@@ -318,8 +318,8 @@ impl LibraryView {
             sync_pending: false,
             collapsed: HashSet::new(),
             wall_collapsed: HashSet::new(),
-            all_games_sort: SortBy::from_id(&crate::settings::Settings::load().wall_all_sort),
-            wall_all_position: crate::settings::Settings::load().wall_all_position,
+            all_games_sort: SortBy::from_id(&crate::user_settings(cx).wall_all_sort),
+            wall_all_position: crate::user_settings(cx).wall_all_position,
             wall_multiline: HashMap::new(),
             nav_drag_hover: None,
             nav_group_bounds: HashMap::new(),
@@ -418,9 +418,11 @@ impl LibraryView {
 
     pub(super) fn set_all_games_sort(&mut self, sort: SortBy, cx: &mut Context<Self>) {
         self.all_games_sort = sort;
-        let mut settings = crate::settings::Settings::load();
-        settings.wall_all_sort = sort.id_part().to_string();
-        settings.save();
+        let profile = cx.global::<data::ActiveUser>().id.clone();
+        let id = sort.id_part().to_string();
+        crate::user_store::UserSettings::update(&profile, move |settings| {
+            settings.wall_all_sort = id;
+        });
         cx.notify();
     }
 

@@ -358,10 +358,7 @@ mod open_speed {
     fn schema_creation_is_fast() {
         // Use the real config directory: it has the slow fsync that made the
         // schema creation take ~9s with the rollback journal.
-        let dir = crate::settings::Settings::config_path()
-            .and_then(|p| p.parent().map(Path::to_path_buf))
-            .unwrap_or_else(std::env::temp_dir)
-            .join("wolfshelf-open-speed");
+        let dir = crate::settings::config_dir().join("wolfshelf-open-speed");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("t.db");

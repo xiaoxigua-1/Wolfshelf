@@ -31,7 +31,7 @@ fn main() {
             theme::init(cx);
 
             let settings = settings::AdminSettings::load();
-            rust_i18n::set_locale(settings::Settings::locale_code(&settings.ui_language));
+            rust_i18n::set_locale(settings::locale_code(&settings.ui_language));
             apply_theme(settings.dark_mode, cx);
             cx.set_reduce_motion(true);
 

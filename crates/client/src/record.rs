@@ -28,7 +28,7 @@ pub struct RecordView {
 
 impl RecordView {
     pub fn new(_: &mut Window, cx: &mut Context<Self>) -> Self {
-        let settings = crate::settings::Settings::load();
+        let settings = crate::user_settings(cx);
         let mut view = Self {
             tab: 0,
             scroll: ScrollHandle::new(),
@@ -43,7 +43,7 @@ impl RecordView {
 
     /// Reload recorded sessions (called when the Record page becomes visible).
     pub fn reload(&mut self, cx: &mut Context<Self>) {
-        let settings = crate::settings::Settings::load();
+        let settings = crate::user_settings(cx);
         self.chart_interactions = settings.chart_interactions_enabled;
         self.chart_animations = settings.animations_enabled;
         self.load_sessions(cx);

@@ -107,9 +107,9 @@ Both apps keep everything in the same directory, so one mount serves the pair:
 
 ```
 $HOME/.config/wolfshelf/
-  default-config.toml        # client settings
   wolfshelf-admin.toml       # admin settings + game library (read by the client)
-  user-<hash>.toml           # per-Wolf-user password, collections, membership
+  user-<hash>.toml           # per-Wolf-user appearance, language, ordering,
+                             # password, collections and membership
   wolfshelf-client-<hash>.db # play history per profile
   covers/                    # poster cache
 ```

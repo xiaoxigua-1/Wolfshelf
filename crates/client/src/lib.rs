@@ -15,3 +15,10 @@ pub mod library;
 pub mod record;
 pub mod root;
 pub mod shell;
+
+/// Per-user settings of the signed-in Wolf profile: appearance, language and
+/// the wall/nav ordering.
+pub fn user_settings(cx: &gpui_kit::App) -> user_store::UserSettings {
+    let profile = cx.global::<data::ActiveUser>().id.clone();
+    user_store::UserSettings::load(&profile)
+}

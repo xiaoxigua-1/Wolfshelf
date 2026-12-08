@@ -3,7 +3,7 @@
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 use wolfshelf_client::root;
-use wolfshelf_core::{settings, theme};
+use wolfshelf_core::theme;
 use wolfshelf_ui as _;
 
 gpui_kit::actions!(wolfshelf, [Quit]);
@@ -21,9 +21,8 @@ fn main() {
             gpui_kit::init(cx);
             theme::init(cx);
 
-            let settings = settings::Settings::load();
-            rust_i18n::set_locale(settings::Settings::locale_code(&settings.language));
-            cx.set_reduce_motion(!settings.animations_enabled);
+            // Appearance, language and motion come from the signed-in user's
+            // TOML, so the picker uses the defaults until a profile is chosen.
 
             cx.bind_keys([KeyBinding::new("ctrl-q", Quit, None)]);
             cx.on_action(|_: &Quit, cx| cx.quit());

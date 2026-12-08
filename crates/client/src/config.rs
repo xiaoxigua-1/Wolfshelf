@@ -22,7 +22,6 @@ pub struct ConfigView {
     pub show_playtime: bool,
     pub animations_enabled: bool,
     pub chart_interactions_enabled: bool,
-    settings: crate::settings::Settings,
     language: Entity<SelectState<Vec<String>>>,
     theme_css: Entity<TextareaState>,
     /// New password and confirmation for the user lock.
@@ -42,7 +41,7 @@ fn current_profile(cx: &App) -> String {
 
 impl ConfigView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let settings = crate::settings::Settings::load();
+        let settings = crate::user_store::UserSettings::load(&current_profile(cx));
         let languages = vec![
             "English".to_string(),
             "繁體中文".to_string(),
@@ -61,9 +60,8 @@ impl ConfigView {
             &language,
             |this, _, event: &SelectEvent<Vec<String>>, cx| {
                 if let SelectEvent::Confirm(Some(value)) = event {
-                    this.settings.language = value.clone();
-                    rust_i18n::set_locale(crate::settings::Settings::locale_code(value));
-                    this.settings.save();
+                    rust_i18n::set_locale(crate::settings::locale_code(value));
+                    this.persist(cx);
                     cx.refresh_windows();
                     cx.notify();
                 }
@@ -96,7 +94,6 @@ impl ConfigView {
             show_playtime: settings.show_playtime,
             animations_enabled: settings.animations_enabled,
             chart_interactions_enabled: settings.chart_interactions_enabled,
-            settings,
             language,
             theme_css,
             password,
@@ -108,20 +105,28 @@ impl ConfigView {
         }
     }
 
-    /// Sync the current UI state into the confy-managed settings and persist.
+    /// Sync the current UI state into the user's TOML and persist.
     fn persist(&mut self, cx: &App) {
-        self.settings.dark_mode = self.dark_mode;
-        self.settings.show_recent = self.show_recent;
-        self.settings.show_playtime = self.show_playtime;
-        self.settings.animations_enabled = self.animations_enabled;
-        self.settings.chart_interactions_enabled = self.chart_interactions_enabled;
-        self.settings.language = self
+        let profile = current_profile(cx);
+        let dark_mode = self.dark_mode;
+        let show_recent = self.show_recent;
+        let show_playtime = self.show_playtime;
+        let animations_enabled = self.animations_enabled;
+        let chart_interactions_enabled = self.chart_interactions_enabled;
+        let language = self
             .language
             .read(cx)
             .selected_value()
             .cloned()
             .unwrap_or_else(|| "English".to_string());
-        self.settings.save();
+        crate::user_store::UserSettings::update(&profile, move |settings| {
+            settings.dark_mode = dark_mode;
+            settings.show_recent = show_recent;
+            settings.show_playtime = show_playtime;
+            settings.animations_enabled = animations_enabled;
+            settings.chart_interactions_enabled = chart_interactions_enabled;
+            settings.language = language;
+        });
     }
 
     /// Validate the two inputs, then set the password for this user.

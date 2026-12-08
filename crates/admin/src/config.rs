@@ -13,7 +13,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{InteractiveElement as _, *};
 use rust_i18n::t;
-use wolfshelf_core::settings::{AdminSettings, Settings};
+use wolfshelf_core::settings::{AdminSettings, locale_code};
 
 pub struct AdminConfigView {
     tab: usize,
@@ -77,7 +77,7 @@ impl AdminConfigView {
                 if let SelectEvent::Confirm(Some(value)) = event {
                     this.admin.ui_language = value.clone();
                     this.admin.save();
-                    rust_i18n::set_locale(Settings::locale_code(value));
+                    rust_i18n::set_locale(locale_code(value));
                     cx.refresh_windows();
                     cx.notify();
                 }

@@ -760,7 +760,7 @@ impl LibraryView {
                 .child(message)
                 .into_any_element()
         } else {
-            let settings = crate::settings::Settings::load();
+            let settings = crate::user_settings(cx);
             let bar_width = if by_month { 40.0 } else { 12.0 };
             let tick_labels = points.len().clamp(2, 12);
             div()

@@ -770,9 +770,6 @@ impl LibraryView {
             }
         }
         self.wall_all_position = all_position;
-        let mut settings = crate::settings::Settings::load();
-        settings.wall_all_position = all_position;
-        settings.save();
         data::GameLibrary::apply_wall_order(cx, &positions);
         let profile = Self::profile_id(cx);
         cx.background_spawn(async move {

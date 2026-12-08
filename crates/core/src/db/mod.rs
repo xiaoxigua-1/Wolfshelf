@@ -9,14 +9,10 @@ pub mod client;
 
 pub use client::*;
 
-use std::path::{Path, PathBuf};
-
 /// Path of a Wolf profile's client database. One database per Wolf profile
 /// keeps each user's play history, status and collections separate.
 pub fn client_db_path_for(profile_id: Option<&str>) -> std::path::PathBuf {
-    let base = crate::settings::Settings::config_path()
-        .and_then(|p| p.parent().map(Path::to_path_buf))
-        .unwrap_or_else(|| PathBuf::from("."));
+    let base = crate::settings::config_dir();
     let name = match profile_id.filter(|id| !id.trim().is_empty()) {
         Some(id) => format!("wolfshelf-client-{}.db", crate::util::short_hash(id)),
         None => "wolfshelf-client.db".to_string(),
