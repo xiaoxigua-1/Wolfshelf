@@ -44,14 +44,17 @@ COPY crates ./crates
 
 ARG APP=client
 # Build only the selected GUI, then stage it under a fixed name so the runtime
-# stage does not need to know which package produced it.
+# stage does not need to know which package produced it. The case also rejects
+# a mistyped APP early instead of silently packaging the wrong binary.
 RUN set -eux; \
+    case "${APP}" in \
+        client) BIN=wolfshelf ;; \
+        admin) BIN=wolfshelf-admin ;; \
+        *) echo "APP must be 'client' or 'admin' (got '${APP}')" >&2; exit 1 ;; \
+    esac; \
     cargo build --release --locked -p "wolfshelf-${APP}"; \
-    if [ "${APP}" = "admin" ]; then \
-        cp target/release/wolfshelf-admin /opt/wolfshelf-app; \
-    else \
-        cp target/release/wolfshelf /opt/wolfshelf-app; \
-    fi
+    test -x "target/release/${BIN}"; \
+    cp "target/release/${BIN}" /opt/wolfshelf-app
 
 #################################
 # Runtime stage
@@ -129,6 +132,9 @@ ENV PUID=0 \
 
 # Tells the launcher whether to start the xdg-desktop-portal services.
 ENV WOLFSHELF_APP=${APP}
+# Makes it easy to see which GUI an image was built with:
+#   podman inspect --format '{{index .Config.Labels "wolfshelf.app"}}' <image>
+LABEL wolfshelf.app=${APP}
 
 #################################
 # Startup scripts and the app binary
