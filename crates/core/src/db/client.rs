@@ -4,7 +4,9 @@
 //! playtime/status from here for display.
 
 use sqlx::Row;
-use sqlx::sqlite::{SqlitePool, SqlitePoolOptions};
+use sqlx::sqlite::{
+    SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous,
+};
 
 use crate::data::PlayStatus;
 
@@ -46,11 +48,24 @@ async fn open_client_at(path: std::path::PathBuf) -> Result<SqlitePool, sqlx::Er
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let url = format!("sqlite://{}?mode=rwc", path.display());
+    // Apply the pragmas through the connection options so every pooled
+    // connection inherits them (a PRAGMA on one connection is not global).
+    // WAL + synchronous=NORMAL also keeps the schema's commits cheap: with the
+    // default rollback journal each DDL statement fsyncs the file, which made
+    // opening the database take seconds on slow storage.
+    let options = SqliteConnectOptions::new()
+        .filename(&path)
+        .create_if_missing(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .synchronous(SqliteSynchronous::Normal)
+        .busy_timeout(std::time::Duration::from_secs(5));
+
     let migrate = SqlitePoolOptions::new()
         .max_connections(1)
-        .connect(&url)
+        .connect_with(options.clone())
         .await?;
+    // One multi-statement batch so the schema is committed once instead of
+    // once per table/index.
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS play_sessions (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -58,54 +73,36 @@ async fn open_client_at(path: std::path::PathBuf) -> Result<SqlitePool, sqlx::Er
             started_at TEXT NOT NULL,
             ended_at TEXT NOT NULL DEFAULT '',
             duration_secs INTEGER NOT NULL DEFAULT 0
-        )",
-    )
-    .execute(&migrate)
-    .await?;
-    sqlx::query("CREATE INDEX IF NOT EXISTS idx_sessions_game ON play_sessions(game_id)")
-        .execute(&migrate)
-        .await?;
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS game_play_state (
+        );
+        CREATE INDEX IF NOT EXISTS idx_sessions_game ON play_sessions(game_id);
+        CREATE TABLE IF NOT EXISTS game_play_state (
             game_id TEXT PRIMARY KEY,
             playtime_secs INTEGER NOT NULL DEFAULT 0,
             last_played TEXT NOT NULL DEFAULT '—',
             status TEXT NOT NULL DEFAULT 'Unplayed'
-        )",
-    )
-    .execute(&migrate)
-    .await?;
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS collections (
+        );
+        CREATE TABLE IF NOT EXISTS collections (
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
             sort INTEGER NOT NULL DEFAULT 0,
             sort_by TEXT NOT NULL DEFAULT 'name',
             nav_sort INTEGER NOT NULL DEFAULT 0
-        )",
-    )
-    .execute(&migrate)
-    .await?;
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS game_collections (
+        );
+        CREATE TABLE IF NOT EXISTS game_collections (
             game_id TEXT NOT NULL,
             collection_id TEXT NOT NULL,
             PRIMARY KEY (game_id, collection_id)
-        )",
+        );
+        CREATE INDEX IF NOT EXISTS idx_gc_game ON game_collections(game_id);
+        CREATE INDEX IF NOT EXISTS idx_gc_coll ON game_collections(collection_id);",
     )
     .execute(&migrate)
     .await?;
-    sqlx::query("CREATE INDEX IF NOT EXISTS idx_gc_game ON game_collections(game_id)")
-        .execute(&migrate)
-        .await?;
-    sqlx::query("CREATE INDEX IF NOT EXISTS idx_gc_coll ON game_collections(collection_id)")
-        .execute(&migrate)
-        .await?;
     migrate.close().await;
 
     SqlitePoolOptions::new()
         .max_connections(4)
-        .connect(&url)
+        .connect_with(options)
         .await
 }
 
@@ -362,5 +359,42 @@ mod tests {
             let states = load_play_states(&pool).await.unwrap();
             assert_eq!(states["g1"], state);
         });
+    }
+}
+
+#[cfg(test)]
+mod open_speed {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn schema_creation_is_fast() {
+        // Use the real config directory: it has the slow fsync that made the
+        // schema creation take ~9s with the rollback journal.
+        let dir = crate::settings::Settings::config_path()
+            .and_then(|p| p.parent().map(Path::to_path_buf))
+            .unwrap_or_else(std::env::temp_dir)
+            .join("wolfshelf-open-speed");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("t.db");
+        let start = std::time::Instant::now();
+        crate::runtime::block_on(async {
+            let pool = open_client_at(path.clone()).await.unwrap();
+            pool.close().await;
+        });
+        let first = start.elapsed();
+        let start = std::time::Instant::now();
+        crate::runtime::block_on(async {
+            let pool = open_client_at(path).await.unwrap();
+            pool.close().await;
+        });
+        let second = start.elapsed();
+        println!("first open: {first:?}, reopen: {second:?}");
+        assert!(
+            second < std::time::Duration::from_secs(2),
+            "reopen too slow: {second:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

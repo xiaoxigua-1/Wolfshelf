@@ -233,23 +233,34 @@ impl Render for ProfileView {
             .track_focus(&self.focus_handle)
             .size_full()
             .child(
-                // Top bar: title on the left, a filled close button on the right.
+                // Top bar: title centred, close button anchored top-right so the
+                // title stays centred regardless of the button's width.
                 h_flex()
+                    .relative()
                     .w_full()
                     .h(px(64.0))
                     .flex_shrink_0()
                     .items_center()
-                    .justify_between()
+                    .justify_center()
                     .px_6()
                     .child(div().text_2xl().font_bold().child(t!("profile.title")))
                     .child(
-                        Button::new("profile-close")
-                            .danger()
-                            .icon(IconName::X)
-                            .label(t!("common.close"))
-                            .on_click(cx.listener(|_, _, _, cx| {
-                                cx.emit(ProfilePickerClosed);
-                            })),
+                        div()
+                            .absolute()
+                            .right_6()
+                            .top_0()
+                            .h_full()
+                            .flex()
+                            .items_center()
+                            .child(
+                                Button::new("profile-close")
+                                    .danger()
+                                    .icon(IconName::X)
+                                    .label(t!("common.close"))
+                                    .on_click(cx.listener(|_, _, _, cx| {
+                                        cx.emit(ProfilePickerClosed);
+                                    })),
+                            ),
                     ),
             )
             .child(
