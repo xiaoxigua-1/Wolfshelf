@@ -333,3 +333,8 @@ config.scraper_language_desc: "Language used when fetching game metadata"
 
 common.refresh: "Refresh"
 properties.refreshed: "Metadata refreshed"
+
+add.source: "Source"
+add.name: "Game name"
+add.id: "Game id"
+add.id_hint: "A store id (e.g. RJ123456) is fetched directly; leave it empty to search by name."

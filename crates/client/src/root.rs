@@ -423,6 +423,7 @@ impl Render for ProfileView {
             .child(crate::titlebar::render(
                 t!("profile.title"),
                 None,
+                None,
                 move |_, cx| {
                     if let Some(picker) = weak.upgrade() {
                         picker.update(cx, |_, cx| cx.emit(ProfilePickerClosed));

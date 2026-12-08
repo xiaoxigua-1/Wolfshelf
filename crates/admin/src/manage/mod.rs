@@ -1,7 +1,7 @@
 //! Batch-add and properties dialogs for the management app.
 
+pub mod add_game;
 pub mod batch_add;
-pub mod pick_source;
 pub mod properties;
 
 use crate::data::{self, Game};
@@ -18,6 +18,7 @@ pub const SOURCES: [&str; 6] = ["DLsite", "Steam", "VNDB", "FANZA", "Getchu", "B
 pub async fn game_from_folder(
     source: &str,
     query: &str,
+    fallback_name: &str,
     game_id: String,
     dir_path: String,
     exe_path: String,
@@ -44,7 +45,7 @@ pub async fn game_from_folder(
             Ok(game)
         }
         Ok(None) => {
-            let mut game = data::local_game(game_id, query.to_string());
+            let mut game = data::local_game(game_id, fallback_name.to_string());
             game.dir_path = dir_path;
             game.exe_path = exe_path;
             Ok(game)

@@ -84,3 +84,162 @@ fn is_ignored_exe(path: &Path) -> bool {
     .iter()
     .any(|needle| name.contains(needle))
 }
+
+/// Library sub-directory names that never are the game root (vnite
+/// `isSubDirectoryPattern` direct matches).
+const SUB_DIRECTORY_WORDS: [&str; 8] = [
+    "binaries", "contents", "game", "data", "launcher", "linux", "mac", "macos",
+];
+
+/// Words a segment may be composed of to still count as a sub-directory
+/// (vnite compositional match: `bin`, `x64`, `win64`, `release`, …).
+const COMPOSITIONAL_WORDS: [&str; 10] = [
+    "windows", "release", "debug", "x86", "x64", "bit", "win", "bin", "32", "64",
+];
+
+/// Whether a folder name looks like a library sub-directory (`bin`, `x64`,
+/// `Game`, `WindowsNoEditor`, …) rather than the game's own folder.
+fn is_sub_directory_pattern(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    if SUB_DIRECTORY_WORDS.contains(&lower.as_str()) {
+        return true;
+    }
+    let stripped: String = lower
+        .chars()
+        .filter(|c| !matches!(c, '_' | ' ' | '-' | '.'))
+        .collect();
+    if stripped.is_empty() || stripped.len() > 15 {
+        return false;
+    }
+    can_decompose(&stripped, &COMPOSITIONAL_WORDS)
+}
+
+/// Whether `text` can be fully built from `words` (each used at most once).
+fn can_decompose(text: &str, words: &[&str]) -> bool {
+    if text.is_empty() {
+        return true;
+    }
+    let mut sorted = words.to_vec();
+    sorted.sort_by(|a, b| b.len().cmp(&a.len()));
+    for (ix, word) in sorted.iter().enumerate() {
+        if let Some(rest) = text.strip_prefix(word) {
+            let mut remaining = sorted.clone();
+            remaining.remove(ix);
+            if can_decompose(rest, &remaining) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Walk up from a directory that holds the executable while the folder names
+/// look like library sub-directories, so the game folder (whose name usually
+/// carries the title or the store id) is used for searching.
+pub fn infer_root_path(dir: &Path) -> PathBuf {
+    let mut current = dir.to_path_buf();
+    while let Some(name) = current.file_name().and_then(|name| name.to_str()) {
+        if !is_sub_directory_pattern(name) {
+            break;
+        }
+        match current.parent() {
+            Some(parent) if parent != current => current = parent.to_path_buf(),
+            _ => break,
+        }
+    }
+    current
+}
+
+/// Clean a folder name for use as a search term (vnite `normalizeFolderName`):
+/// drop bracketed annotations and replace punctuation with spaces.
+pub fn normalize_folder_name(name: &str) -> String {
+    let mut cleaned = String::with_capacity(name.len());
+    let mut depth = 0usize;
+    for ch in name.chars() {
+        match ch {
+            '[' | '(' | '（' | '【' => depth += 1,
+            ']' | ')' | '）' | '】' if depth > 0 => depth -= 1,
+            _ if depth > 0 => {}
+            _ => cleaned.push(ch),
+        }
+    }
+    let cleaned: String = cleaned
+        .chars()
+        .map(|ch| {
+            if matches!(
+                ch,
+                '_' | '-'
+                    | '!'
+                    | '！'
+                    | '~'
+                    | '～'
+                    | '.'
+                    | '·'
+                    | '•'
+                    | '★'
+                    | '☆'
+                    | '※'
+                    | '#'
+                    | '@'
+                    | '^'
+                    | '$'
+                    | '%'
+                    | '&'
+                    | '+'
+                    | '='
+                    | '|'
+                    | '\\'
+                    | '/'
+                    | ':'
+                    | ';'
+                    | '"'
+                    | '\''
+                    | '<'
+                    | '>'
+                    | ','
+                    | '?'
+            ) {
+                ' '
+            } else {
+                ch
+            }
+        })
+        .collect();
+    let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() {
+        name.trim().to_string()
+    } else {
+        collapsed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn infers_root_from_nested_binaries() {
+        assert_eq!(
+            infer_root_path(Path::new("/games/MyGame/bin/x64")),
+            PathBuf::from("/games/MyGame")
+        );
+        assert_eq!(
+            infer_root_path(Path::new("/games/MyGame/Game/Binaries/Win64")),
+            PathBuf::from("/games/MyGame")
+        );
+        assert_eq!(
+            infer_root_path(Path::new("/games/MyGame")),
+            PathBuf::from("/games/MyGame")
+        );
+    }
+
+    #[test]
+    fn normalizes_folder_names() {
+        assert_eq!(
+            normalize_folder_name("[RJ123456] サキュバス_カフェ v1.0"),
+            "サキュバス カフェ v1 0"
+        );
+        assert_eq!(normalize_folder_name("Game（完全版）"), "Game");
+        assert_eq!(normalize_folder_name("   "), "");
+    }
+}

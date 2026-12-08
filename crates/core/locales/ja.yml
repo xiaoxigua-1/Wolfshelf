@@ -333,3 +333,8 @@ config.scraper_language_desc: "ゲーム情報を取得するときの言語"
 
 common.refresh: "更新"
 properties.refreshed: "メタデータを更新しました"
+
+add.source: "ソース"
+add.name: "ゲーム名"
+add.id: "ゲーム ID"
+add.id_hint: "ストア ID（例: RJ123456）を入れると直接取得します。空欄なら名前で検索します。"

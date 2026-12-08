@@ -333,3 +333,8 @@ config.scraper_language_desc: "抓取游戏资料时使用的语言"
 
 common.refresh: "刷新"
 properties.refreshed: "已更新游戏资料"
+
+add.source: "来源"
+add.name: "游戏名称"
+add.id: "游戏 ID"
+add.id_hint: "填入商店 ID（例如 RJ123456）会直接抓取；留空则用名称搜索。"

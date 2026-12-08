@@ -251,6 +251,7 @@ impl WolfshelfApp {
         crate::titlebar::render(
             t!("shell.title"),
             Some(left.into_any_element()),
+            None,
             move |_, cx| {
                 if let Some(app) = weak.upgrade() {
                     app.update(cx, |_, cx| cx.emit(CloseApp));

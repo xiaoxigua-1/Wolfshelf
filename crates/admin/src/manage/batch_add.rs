@@ -202,6 +202,7 @@ impl BatchAddView {
         let id = row.id.read(cx).value().trim().to_uppercase();
         let dir_path = row.dir_path.clone();
         let exe_path = row.exe_path.clone();
+        let fallback_name = name.clone();
         let query = if id.is_empty() {
             name.clone()
         } else {
@@ -224,7 +225,14 @@ impl BatchAddView {
             let outcome = cx
                 .background_spawn(async move {
                     crate::runtime::block_on(super::game_from_folder(
-                        &source, &query, game_id, dir_path, exe_path, token, locale,
+                        &source,
+                        &query,
+                        &fallback_name,
+                        game_id,
+                        dir_path,
+                        exe_path,
+                        token,
+                        locale,
                     ))
                 })
                 .await;

@@ -154,8 +154,8 @@ impl GamesView {
             )
     }
 
-    /// Add one game: pick its executable, then build the record from the
-    /// folder (scraping by the exe name, falling back to a local entry).
+    /// Add one game: pick its executable, detect the name/id from the folder
+    /// path (vnite-style), confirm them in a dialog, then scrape.
     fn add_single(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let receiver = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -179,36 +179,45 @@ impl GamesView {
                 .file_name()
                 .map(|name| name.to_string_lossy().to_string())
                 .unwrap_or_default();
-            let name = exe
+            let exe_stem = exe
                 .file_stem()
                 .map(|name| name.to_string_lossy().to_string())
                 .unwrap_or_default();
-            if name.is_empty() || dir_path.is_empty() {
+            if exe_stem.is_empty() || dir_path.is_empty() {
                 return;
             }
+            // Mirror vnite: the folder (walking out of bin/x64) names the
+            // game, and a store id anywhere in the path resolves directly.
+            let root = wolfshelf_core::exe::infer_root_path(std::path::Path::new(&dir_path));
+            let folder = root
+                .file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_else(|| exe_stem.clone());
+            let name = wolfshelf_core::exe::normalize_folder_name(&folder);
+            let id = wolfshelf_core::scraper::dlsite::extract_ids(&exe.to_string_lossy())
+                .into_iter()
+                .next()
+                .unwrap_or_default();
             let settings = wolfshelf_core::settings::AdminSettings::load();
             let default_source = if settings.default_source.trim().is_empty() {
                 "DLsite".to_string()
             } else {
                 settings.default_source.clone()
             };
+            let draft = crate::manage::add_game::Draft {
+                name: name.clone(),
+                id,
+                dir_path: dir_path.clone(),
+                exe_path: exe_path.clone(),
+            };
             let _ = cx.update_window(handle, move |_, window, cx| {
-                crate::manage::pick_source::open(
-                    t!("admin.games.add_single"),
-                    &default_source,
-                    window,
-                    cx,
-                    move |source, window, cx| {
-                        add_picked_game(
-                            source,
-                            name.clone(),
-                            dir_path.clone(),
-                            exe_path.clone(),
-                            window,
-                            cx,
-                        )
-                    },
-                );
+                crate::manage::add_game::open(draft, &default_source, window, cx, {
+                    let dir_path = dir_path.clone();
+                    let exe_path = exe_path.clone();
+                    move |confirmed, window, cx| {
+                        add_picked_game(confirmed, dir_path.clone(), exe_path.clone(), window, cx)
+                    }
+                });
             });
         })
         .detach();
@@ -587,26 +596,39 @@ impl Render for GamesView {
     }
 }
 
-/// Add the game picked via the exe picker, scraping with `source`.
+/// Add the game confirmed in the add dialog, scraping with its source.
 fn add_picked_game(
-    source: String,
-    name: String,
+    confirmed: crate::manage::add_game::Confirmed,
     dir_path: String,
     exe_path: String,
     window: &mut Window,
     cx: &mut App,
 ) {
+    let id = confirmed.id.trim().to_uppercase();
+    // A real store id becomes the record id (so refresh/scrape keep working);
+    // otherwise the entry is local to the folder.
+    let game_id = if id.is_empty() {
+        format!("local:{dir_path}")
+    } else {
+        id.clone()
+    };
+    let query = if id.is_empty() {
+        confirmed.name.clone()
+    } else {
+        id
+    };
     let settings = wolfshelf_core::settings::AdminSettings::load();
     let token = Some(settings.bangumi_token.clone()).filter(|t| !t.is_empty());
     let locale = crate::scraper::dlsite::Locale::from_language(&settings.scraper_language);
-    let game_id = format!("local:{dir_path}");
-    log::info!("adding game {name} from {exe_path} in {dir_path} ({source})");
+    let source = confirmed.source;
+    let name = confirmed.name;
+    log::info!("adding game {name} from {exe_path} in {dir_path} ({source}, query {query})");
     let handle = window.window_handle();
     cx.spawn(async move |cx| {
         let outcome = cx
             .background_spawn(async move {
                 crate::runtime::block_on(crate::manage::game_from_folder(
-                    &source, &name, game_id, dir_path, exe_path, token, locale,
+                    &source, &query, &name, game_id, dir_path, exe_path, token, locale,
                 ))
             })
             .await;
