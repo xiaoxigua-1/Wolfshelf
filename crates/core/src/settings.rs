@@ -8,8 +8,21 @@
 //!   credentials (admin).
 //! - `user-<hash>.toml` — per-Wolf-user settings in the same directory:
 //!   password digest, collections and membership (see [`crate::user_store`]).
+//!
+//! The client directory can be overridden with `WOLFSHELF_CLIENT_CONFIG_DIR`
+//! and the admin one with `WOLFSHELF_ADMIN_CONFIG_DIR` (useful when each app
+//! runs in its own readonly container).
+
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+
+/// File name confy uses when no explicit config name is given.
+const FILE_NAME: &str = "default-config.toml";
+/// Overrides the client's config directory (config, database and images).
+const ENV_CLIENT_CONFIG_DIR: &str = "WOLFSHELF_CLIENT_CONFIG_DIR";
+/// Overrides the admin's config directory.
+const ENV_ADMIN_CONFIG_DIR: &str = "WOLFSHELF_ADMIN_CONFIG_DIR";
 
 /// Settings owned by the browse app (`wolfshelf`), including the collection
 /// orders it maintains itself because it never writes the admin database.
@@ -79,19 +92,28 @@ impl Settings {
 
     /// Load from disk, falling back to defaults on any error.
     pub fn load() -> Self {
-        confy::load("wolfshelf", None).unwrap_or_default()
+        Self::config_path()
+            .and_then(|path| confy::load_path(path).ok())
+            .unwrap_or_default()
     }
 
     /// Persist to disk (best-effort; errors are logged, not fatal).
     pub fn save(&self) {
-        if let Err(err) = confy::store("wolfshelf", None, self) {
+        let Some(path) = Self::config_path() else {
+            log::error!("could not determine the client config path");
+            return;
+        };
+        if let Err(err) = confy::store_path(path, self) {
             log::error!("failed to save config: {err}");
         }
     }
 
     /// Path of the config file (used to locate the sibling SQLite database).
-    pub fn config_path() -> Option<std::path::PathBuf> {
-        confy::get_configuration_file_path("wolfshelf", None).ok()
+    pub fn config_path() -> Option<PathBuf> {
+        config_path(
+            "wolfshelf",
+            std::env::var(ENV_CLIENT_CONFIG_DIR).ok().as_deref(),
+        )
     }
 }
 
@@ -138,18 +160,36 @@ impl Default for AdminSettings {
 
 impl AdminSettings {
     pub fn load() -> Self {
-        confy::load("wolfshelf-admin", None).unwrap_or_default()
+        Self::config_path()
+            .and_then(|path| confy::load_path(path).ok())
+            .unwrap_or_default()
     }
 
     pub fn save(&self) {
-        if let Err(err) = confy::store("wolfshelf-admin", None, self) {
+        let Some(path) = Self::config_path() else {
+            log::error!("could not determine the admin config path");
+            return;
+        };
+        if let Err(err) = confy::store_path(path, self) {
             log::error!("failed to save admin config: {err}");
         }
     }
 
-    pub fn config_path() -> Option<std::path::PathBuf> {
-        confy::get_configuration_file_path("wolfshelf-admin", None).ok()
+    pub fn config_path() -> Option<PathBuf> {
+        config_path(
+            "wolfshelf-admin",
+            std::env::var(ENV_ADMIN_CONFIG_DIR).ok().as_deref(),
+        )
     }
+}
+
+/// Config file path for `app`: `override_dir/default-config.toml` when the env
+/// override is set and non-empty, otherwise confy's platform config directory.
+fn config_path(app: &str, override_dir: Option<&str>) -> Option<PathBuf> {
+    if let Some(dir) = override_dir.filter(|dir| !dir.trim().is_empty()) {
+        return Some(PathBuf::from(dir).join(FILE_NAME));
+    }
+    confy::get_configuration_file_path(app, None).ok()
 }
 
 #[cfg(test)]
@@ -192,5 +232,18 @@ mod tests {
         let back: AdminSettings = serde_json::from_str(r#"{"default_source": "Steam"}"#).unwrap();
         assert_eq!(back.default_source, "Steam");
         assert_eq!(back.wolf_api_url, "http://127.0.0.1:47989");
+    }
+
+    #[test]
+    fn config_path_can_be_overridden() {
+        assert_eq!(
+            config_path("wolfshelf", Some("/srv/wolfshelf")).unwrap(),
+            PathBuf::from("/srv/wolfshelf").join(FILE_NAME)
+        );
+        // A blank override means "unset" and falls back to confy.
+        assert_eq!(
+            config_path("wolfshelf", Some("  ")),
+            config_path("wolfshelf", None)
+        );
     }
 }

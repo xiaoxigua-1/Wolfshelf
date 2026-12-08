@@ -14,8 +14,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::data::Collection;
 
-/// confy app name; the default user files live in the client's config dir.
-const APP: &str = "wolfshelf";
 /// Overrides the directory holding the per-user TOML files.
 const ENV_CONFIG_DIR: &str = "WOLFSHELF_USER_CONFIG_DIR";
 
@@ -106,13 +104,12 @@ impl UserSettings {
 }
 
 /// Pick the user config directory: the env override when set, otherwise the
-/// client's config directory.
+/// client's config directory (which itself honours `WOLFSHELF_CLIENT_CONFIG_DIR`).
 fn resolve_config_dir(override_dir: Option<&str>) -> std::path::PathBuf {
     if let Some(dir) = override_dir.filter(|dir| !dir.trim().is_empty()) {
         return std::path::PathBuf::from(dir);
     }
-    confy::get_configuration_file_path(APP, None)
-        .ok()
+    crate::settings::Settings::config_path()
         .and_then(|path| path.parent().map(std::path::Path::to_path_buf))
         .unwrap_or_else(|| std::path::PathBuf::from("."))
 }
