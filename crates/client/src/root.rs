@@ -304,42 +304,56 @@ impl ProfileView {
         v_flex()
             .id("locked-profile-card")
             .w(px(card_width))
-            // Taller than a selectable card: the password field sits inside.
+            // Taller than a selectable card: the password field sits at the bottom.
             .h(px(card_height + crate::ui::scaled_value(56.0)))
             .gap(px(gap))
             .items_center()
-            .justify_center()
             .p(px(padding))
             .rounded(crate::ui::scaled(16.0))
             .border_1()
             .border_color(cx.theme().primary)
+            // Avatar + name take the free space and stay centred.
             .child(
-                div()
-                    .size(px(avatar))
-                    .flex_shrink_0()
-                    .rounded_full()
-                    .bg(cx.theme().primary)
-                    .flex()
+                v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
                     .items_center()
                     .justify_center()
-                    .text_size(px(initial_text))
-                    .font_bold()
-                    .text_color(cx.theme().primary_foreground)
-                    .child(initials),
+                    .gap(px(gap))
+                    .child(
+                        div()
+                            .size(px(avatar))
+                            .flex_shrink_0()
+                            .rounded_full()
+                            .bg(cx.theme().primary)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(initial_text))
+                            .font_bold()
+                            .text_color(cx.theme().primary_foreground)
+                            .child(initials),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .text_size(px(name_text))
+                            .font_semibold()
+                            .child(profile.name.clone()),
+                    ),
             )
+            // The password field is anchored to the bottom of the card: the user
+            // is already picked, they only need to unlock it.
             .child(
-                div()
-                    .min_w_0()
-                    .text_size(px(name_text))
-                    .font_semibold()
-                    .child(profile.name.clone()),
+                v_flex()
+                    .w_full()
+                    .gap_1()
+                    .when_some(self.error.clone(), |this, error| {
+                        this.child(div().text_xs().text_color(cx.theme().danger).child(error))
+                    })
+                    .child(Input::new(&self.password)),
             )
-            // The password field lives inside the card: the user is already
-            // picked, they only need to unlock it.
-            .child(div().w_full().child(Input::new(&self.password)))
-            .when_some(self.error.clone(), |this, error| {
-                this.child(div().text_xs().text_color(cx.theme().danger).child(error))
-            })
     }
 
     fn render_stage(&self, cx: &mut Context<Self>) -> AnyElement {
