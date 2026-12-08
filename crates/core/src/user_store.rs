@@ -14,8 +14,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::data::Collection;
 
-/// confy app name; all user files live in the client's config directory.
+/// confy app name; the default user files live in the client's config dir.
 const APP: &str = "wolfshelf";
+/// Overrides the directory holding the per-user TOML files.
+const ENV_CONFIG_DIR: &str = "WOLFSHELF_USER_CONFIG_DIR";
 
 /// A game's membership in a collection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,32 +39,36 @@ pub struct UserSettings {
 }
 
 impl UserSettings {
-    /// confy config name (file stem) for a Wolf profile id. All users share the
-    /// `wolfshelf` directory: `wolfshelf-user-<hash>.toml`.
-    fn config_name(profile_id: &str) -> String {
-        format!("user-{}", crate::util::short_hash(profile_id))
+    /// Path of a user's cache directory.
+    ///
+    /// The client writes its own config directory, while the admin app (often a
+    /// container with the client's config mounted in) can point elsewhere with
+    /// `WOLFSHELF_USER_CONFIG_DIR`.
+    pub fn config_dir() -> std::path::PathBuf {
+        resolve_config_dir(std::env::var(ENV_CONFIG_DIR).ok().as_deref())
+    }
+
+    /// Config file for a Wolf profile id: `user-<hash>.toml`.
+    pub fn config_path(profile_id: &str) -> std::path::PathBuf {
+        let hash = crate::util::short_hash(profile_id);
+        Self::config_dir().join(format!("user-{hash}.toml"))
     }
 
     /// Load a user's settings, falling back to defaults on any error.
     pub fn load(profile_id: &str) -> Self {
-        let name = Self::config_name(profile_id);
-        confy::load(APP, Some(name.as_str())).unwrap_or_default()
+        confy::load_path(Self::config_path(profile_id)).unwrap_or_default()
     }
 
     /// Persist a user's settings (best-effort; errors are logged).
     pub fn save(&self, profile_id: &str) {
-        let name = Self::config_name(profile_id);
-        if let Err(err) = confy::store(APP, Some(name.as_str()), self) {
+        if let Err(err) = confy::store_path(Self::config_path(profile_id), self) {
             log::error!("failed to save user config: {err}");
         }
     }
 
     /// Remove a user's settings file entirely (used when the profile is deleted).
     pub fn delete(profile_id: &str) {
-        let name = Self::config_name(profile_id);
-        if let Ok(path) = confy::get_configuration_file_path(APP, Some(name.as_str())) {
-            let _ = std::fs::remove_file(path);
-        }
+        let _ = std::fs::remove_file(Self::config_path(profile_id));
     }
 
     /// Load, mutate and save in one step.
@@ -97,6 +103,18 @@ impl UserSettings {
         }
         map
     }
+}
+
+/// Pick the user config directory: the env override when set, otherwise the
+/// client's config directory.
+fn resolve_config_dir(override_dir: Option<&str>) -> std::path::PathBuf {
+    if let Some(dir) = override_dir.filter(|dir| !dir.trim().is_empty()) {
+        return std::path::PathBuf::from(dir);
+    }
+    confy::get_configuration_file_path(APP, None)
+        .ok()
+        .and_then(|path| path.parent().map(std::path::Path::to_path_buf))
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
 }
 
 /// Create a collection appended at the end of both orders.
@@ -226,6 +244,15 @@ mod tests {
     }
 
     #[test]
+    fn config_dir_can_be_overridden() {
+        assert_eq!(
+            resolve_config_dir(Some("/srv/wolfshelf/users")),
+            std::path::PathBuf::from("/srv/wolfshelf/users")
+        );
+        assert_eq!(resolve_config_dir(Some("  ")), resolve_config_dir(None));
+    }
+
+    #[test]
     fn delete_removes_the_file() {
         let profile = test_profile("delete");
         create_collection(&profile, "Temp");
@@ -333,7 +360,6 @@ mod tests {
     }
 
     fn confy_config_path(profile_id: &str) -> std::path::PathBuf {
-        let name = UserSettings::config_name(profile_id);
-        confy::get_configuration_file_path(APP, Some(name.as_str())).unwrap_or_default()
+        UserSettings::config_path(profile_id)
     }
 }

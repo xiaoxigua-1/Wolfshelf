@@ -4,9 +4,9 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme, Icon, StyledExt as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
+    dialog::DialogClose,
     h_flex,
-    input::Input,
-    input::InputState,
+    input::{Input, InputState},
     v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -23,18 +23,12 @@ enum State {
 
 pub struct UsersView {
     state: State,
-    new_name: Entity<InputState>,
-    error: Option<SharedString>,
 }
 
 impl UsersView {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let new_name = cx
-            .new(|cx| InputState::new(window, cx).placeholder(t!("admin.users.name_placeholder")));
+    pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
         let view = Self {
             state: State::Loading,
-            new_name,
-            error: None,
         };
         view.reload(cx);
         view
@@ -63,34 +57,6 @@ impl UsersView {
                     Ok(profiles) => State::Ready(profiles),
                     Err(err) => State::Failed(err.to_string()),
                 };
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn create(&mut self, cx: &mut Context<Self>) {
-        let name = self.new_name.read(cx).value().trim().to_string();
-        if name.is_empty() {
-            self.error = Some(t!("admin.users.name_required").into());
-            cx.notify();
-            return;
-        }
-        let settings = wolfshelf_core::settings::AdminSettings::load();
-        cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_spawn(async move {
-                    wolfshelf_core::runtime::block_on(wolfshelf_core::wolf::add_profile(
-                        &settings, &name,
-                    ))
-                })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                match &result {
-                    Ok(_) => this.error = None,
-                    Err(err) => this.error = Some(err.to_string().into()),
-                }
-                this.reload(cx);
                 cx.notify();
             });
         })
@@ -360,32 +326,30 @@ impl Render for UsersView {
                             )),
                     )
                     .child(
-                        Button::new("admin-users-reload")
-                            .ghost()
-                            .icon(IconName::RefreshCw)
-                            .tooltip(t!("admin.users.reload"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.state = State::Loading;
-                                this.reload(cx);
-                                cx.notify();
-                            })),
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                Button::new("admin-users-add")
+                                    .primary()
+                                    .icon(IconName::Plus)
+                                    .tooltip(t!("admin.users.add"))
+                                    .on_click(cx.listener(|_, _, window, cx| {
+                                        open_add(cx.entity().downgrade(), window, cx)
+                                    })),
+                            )
+                            .child(
+                                Button::new("admin-users-reload")
+                                    .ghost()
+                                    .icon(IconName::RefreshCw)
+                                    .tooltip(t!("admin.users.reload"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.state = State::Loading;
+                                        this.reload(cx);
+                                        cx.notify();
+                                    })),
+                            ),
                     ),
-            )
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_2()
-                    .child(div().w(px(240.0)).child(Input::new(&self.new_name)))
-                    .child(
-                        Button::new("admin-users-add")
-                            .primary()
-                            .icon(IconName::Plus)
-                            .label(t!("admin.users.add"))
-                            .on_click(cx.listener(|this, _, _, cx| this.create(cx))),
-                    )
-                    .when_some(self.error.clone(), |this, error| {
-                        this.child(div().text_xs().text_color(cx.theme().danger).child(error))
-                    }),
             )
             .child(
                 div()
@@ -394,6 +358,101 @@ impl Render for UsersView {
                     .min_h_0()
                     .overflow_y_scroll()
                     .child(self.render_state(cx)),
+            )
+    }
+}
+
+/// Open the "add user" dialog. On success the manager list is reloaded.
+fn open_add(users: WeakEntity<UsersView>, window: &mut Window, cx: &mut App) {
+    let view = cx.new(|cx| AddUserView::new(window, cx, users));
+    window.open_dialog(cx, move |dialog, _, _| {
+        dialog
+            .title(t!("admin.users.add"))
+            .width(px(420.0))
+            .child(view.clone())
+    });
+}
+
+struct AddUserView {
+    name: Entity<InputState>,
+    error: Option<SharedString>,
+    users: WeakEntity<UsersView>,
+}
+
+impl AddUserView {
+    fn new(window: &mut Window, cx: &mut Context<Self>, users: WeakEntity<UsersView>) -> Self {
+        let name = cx
+            .new(|cx| InputState::new(window, cx).placeholder(t!("admin.users.name_placeholder")));
+        Self {
+            name,
+            error: None,
+            users,
+        }
+    }
+
+    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.name.read(cx).value().trim().to_string();
+        if name.is_empty() {
+            self.error = Some(t!("admin.users.name_required").into());
+            cx.notify();
+            return;
+        }
+        let settings = wolfshelf_core::settings::AdminSettings::load();
+        let users = self.users.clone();
+        let handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    wolfshelf_core::runtime::block_on(wolfshelf_core::wolf::add_profile(
+                        &settings, &name,
+                    ))
+                })
+                .await;
+            match result {
+                Ok(_) => {
+                    let _ = cx.update_window(handle, move |_, window, cx| {
+                        let _ = users.update(cx, |users, cx| users.refresh(cx));
+                        window.close_dialog(cx);
+                    });
+                }
+                Err(err) => {
+                    let _ = this.update(cx, |this, cx| {
+                        this.error = Some(err.to_string().into());
+                        cx.notify();
+                    });
+                }
+            }
+        })
+        .detach();
+    }
+}
+
+impl Render for AddUserView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        v_flex()
+            .gap_3()
+            .child(Input::new(&self.name))
+            .when_some(self.error.clone(), |this, error| {
+                this.child(div().text_xs().text_color(cx.theme().danger).child(error))
+            })
+            .child(
+                h_flex()
+                    .justify_end()
+                    .gap_2()
+                    .pt_2()
+                    .child(
+                        DialogClose::new().child(
+                            Button::new("cancel-add-user")
+                                .label(t!("common.cancel"))
+                                .outline(),
+                        ),
+                    )
+                    .child(
+                        Button::new("confirm-add-user")
+                            .primary()
+                            .label(t!("admin.users.add"))
+                            .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
+                    ),
             )
     }
 }

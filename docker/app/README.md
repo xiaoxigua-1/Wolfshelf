@@ -99,3 +99,17 @@ Notes:
 - **Slow rebuilds** — cargo caches are not preserved between builds. For faster
   iteration, mount BuildKit cache directories for `/root/.cargo/registry` and
   `/src/target` with `--mount=type=cache`.
+
+## Configuration
+
+Both apps store their TOML configs in the container's config directory. Two
+environment variables relocate data that lives outside the app's own settings:
+
+| Variable                   | Used by | Purpose                                                    |
+| -------------------------- | ------- | ---------------------------------------------------------- |
+| `WOLFSHELF_LIBRARY_FILE`   | client  | Read the game library TOML that the admin app writes.      |
+| `WOLFSHELF_USER_CONFIG_DIR`| admin   | Directory holding the per-user `user-<hash>.toml` files.   |
+
+Set them through Wolf's app environment when you mount those paths into the
+container, e.g. so the admin user manager edits the same user configs the
+client reads.
