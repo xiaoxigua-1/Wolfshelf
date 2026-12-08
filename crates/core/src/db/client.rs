@@ -352,8 +352,6 @@ mod tests {
 #[cfg(test)]
 mod open_speed {
     use super::*;
-    use std::path::Path;
-
     #[test]
     fn schema_creation_is_fast() {
         // Use the real config directory: it has the slow fsync that made the

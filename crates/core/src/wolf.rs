@@ -106,11 +106,10 @@ pub async fn start_game(
     };
 
     // Reuse a render node from any configured app (all share the same GPU).
-    let render_node = client
-        .list_apps()
-        .await?
-        .into_iter()
-        .map(|a| a.render_node)
+    let apps = client.list_apps().await?;
+    let render_node = apps
+        .iter()
+        .map(|a| a.render_node.clone())
         .find(|node| !node.trim().is_empty())
         .unwrap_or_else(|| "/dev/dri/renderD128".to_string());
 
@@ -129,7 +128,7 @@ pub async fn start_game(
         // The app usually runs inside a Wolf container, where the game path is
         // a container mount (e.g. `/games/...`). Wolf's runner mounts must use
         // the host path, so translate it the same way Wolf's introspect does.
-        let host_dir = host_mount_path(&host_dir).await.unwrap_or(host_dir);
+        let host_dir = host_mount_path(&host_dir, &apps).await.unwrap_or(host_dir);
         mounts.push(format!("{}:{container_dir}:rw", host_dir.display()));
         if let Some(exe) = exe {
             let exe = exe.to_string_lossy().replace('\\', "/");
@@ -686,42 +685,88 @@ fn host_mount_translation_enabled() -> bool {
     }
 }
 
-/// Host path for a path inside this container. Returns `None` when not
-/// running inside a container or when the Docker API is unavailable.
-async fn host_mount_path(local_path: &Path) -> Option<std::path::PathBuf> {
+/// Host path for a path inside a container.
+///
+/// Wolf mounts host directories into app containers, so a game path chosen in
+/// the admin app (e.g. `/games/RJ1/Game.exe`) means nothing on the host. The
+/// mapping is resolved from this container's own mounts first, then from the
+/// mounts Wolf reports for its configured apps: the client container does not
+/// have to mount the game folder itself, while the admin container that picked
+/// the game usually does.
+async fn host_mount_path(local_path: &Path, apps: &[wolf_api::App]) -> Option<PathBuf> {
     if !host_mount_translation_enabled() {
         log::debug!("host mount translation disabled by WOLFSHELF_HOST_MOUNTS");
         return None;
     }
-    let container_id = current_container_id()?;
-    let mountinfo = std::fs::read_to_string("/proc/self/mountinfo").ok()?;
-    let mounts = parse_mountinfo(&mountinfo);
-    let mount = mount_for_path(&mounts, local_path)?;
-    let Some(host_mounts) = docker_container_mounts(&container_id).await else {
-        log::warn!(
-            "docker/podman API unavailable, cannot translate {} to a host path",
-            local_path.display()
-        );
-        return None;
-    };
-    let mount_point = Path::new(&mount.mount_point);
-    let remainder = local_path.strip_prefix(mount_point).ok()?;
-    for host_mount in host_mounts {
-        if host_mount.destination != mount_point {
-            continue;
-        }
+    if let Some(path) = own_container_mount_path(local_path).await {
         log::info!(
             "detected mounted {} in the host as {}",
             local_path.display(),
-            host_mount.source.display()
+            path.display()
         );
-        return Some(host_mount.source.join(remainder));
+        return Some(path);
+    }
+    if let Some(path) = app_mount_host_path(local_path, apps) {
+        log::info!(
+            "using Wolf app mount to translate {} to {}",
+            local_path.display(),
+            path.display()
+        );
+        return Some(path);
     }
     log::warn!(
         "unable to translate {} to a host path, using it as-is",
         local_path.display()
     );
     None
+}
+
+/// Translate through the mounts of this very container (Docker/Podman API).
+async fn own_container_mount_path(local_path: &Path) -> Option<PathBuf> {
+    let container_id = current_container_id()?;
+    let mountinfo = std::fs::read_to_string("/proc/self/mountinfo").ok()?;
+    let mounts = parse_mountinfo(&mountinfo);
+    let mount = mount_for_path(&mounts, local_path)?;
+    let host_mounts = docker_container_mounts(&container_id).await?;
+    let mount_point = Path::new(&mount.mount_point);
+    let remainder = local_path.strip_prefix(mount_point).ok()?;
+    host_mounts
+        .iter()
+        .find(|host_mount| host_mount.destination == mount_point)
+        .map(|host_mount| host_mount.source.join(remainder))
+}
+
+/// Translate through the mount table of Wolf's configured apps (`src:dst[:opts]`).
+fn app_mount_host_path(local_path: &Path, apps: &[wolf_api::App]) -> Option<PathBuf> {
+    let mut best: Option<(&str, &str)> = None;
+    for app in apps {
+        let wolf_api::Runner::Docker { mounts, .. } = &app.runner else {
+            continue;
+        };
+        for mount in mounts {
+            let Some((source, destination)) = parse_mount_spec(mount) else {
+                continue;
+            };
+            if !local_path.starts_with(destination) {
+                continue;
+            }
+            if best.is_none_or(|(_, current)| destination.len() > current.len()) {
+                best = Some((source, destination));
+            }
+        }
+    }
+    let (source, destination) = best?;
+    let remainder = local_path.strip_prefix(destination).ok()?;
+    Some(Path::new(source).join(remainder))
+}
+
+/// Split a Wolf mount spec (`/host/path:/container/path:rw`) into source and
+/// destination.
+fn parse_mount_spec(spec: &str) -> Option<(&str, &str)> {
+    let mut parts = spec.split(':');
+    let source = parts.next()?.trim();
+    let destination = parts.next()?.trim();
+    (!source.is_empty() && destination.starts_with('/')).then_some((source, destination))
 }
 
 /// Resolve what to mount and which executable to launch for a game.
@@ -826,6 +871,56 @@ mod tests {
         assert_eq!(mounts.len(), 2);
         assert_eq!(mounts[0].source, Path::new("/home/user/Games"));
         assert_eq!(mounts[0].destination, Path::new("/games"));
+    }
+
+    #[test]
+    fn parses_mount_specs() {
+        assert_eq!(
+            parse_mount_spec("/home/user/Games:/games:rw"),
+            Some(("/home/user/Games", "/games"))
+        );
+        assert_eq!(
+            parse_mount_spec("/home/user/Games:/games"),
+            Some(("/home/user/Games", "/games"))
+        );
+        assert_eq!(
+            parse_mount_spec("lutris:/var/lutris/:rw"),
+            Some(("lutris", "/var/lutris/"))
+        );
+        assert_eq!(parse_mount_spec(""), None);
+        assert_eq!(parse_mount_spec("/only-a-source"), None);
+    }
+
+    #[test]
+    fn translates_with_a_configured_app_mount() {
+        let app: wolf_api::App = serde_json::from_value(serde_json::json!({
+            "id": "a1",
+            "title": "Wolfshelf-admin",
+            "support_hdr": false,
+            "icon_png_path": null,
+            "h264_gst_pipeline": "",
+            "hevc_gst_pipeline": "",
+            "av1_gst_pipeline": "",
+            "render_node": "/dev/dri/renderD128",
+            "opus_gst_pipeline": "",
+            "start_virtual_compositor": true,
+            "start_audio_server": false,
+            "runner": {
+                "type": "docker",
+                "name": "Wolfshelf-admin",
+                "image": "localhost/wolfshelf-admin:latest",
+                "mounts": ["/home/user/Download/HGame:/games:rw"]
+            }
+        }))
+        .unwrap();
+        assert_eq!(
+            app_mount_host_path(Path::new("/games/RJ1/Game.exe"), &[app]),
+            Some(PathBuf::from("/home/user/Download/HGame/RJ1/Game.exe"))
+        );
+        assert_eq!(
+            app_mount_host_path(Path::new("/elsewhere/Game.exe"), &[]),
+            None
+        );
     }
 
     #[test]
