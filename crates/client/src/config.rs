@@ -1,7 +1,7 @@
 //! Settings page: horizontal tabs + grouped config rows (vnite layout §7).
 
 use gpui_kit::component::{
-    ActiveTheme, IndexPath, StyledExt, Theme, ThemeMode,
+    ActiveTheme, IndexPath, StyledExt,
     button::{Button, ButtonVariants as _},
     group_box::GroupBox,
     h_flex,
@@ -302,15 +302,7 @@ impl Render for ConfigView {
                                 cx.listener(|this, checked: &bool, _, cx| {
                                     this.dark_mode = *checked;
                                     this.persist(cx);
-                                    Theme::change(
-                                        if *checked {
-                                            ThemeMode::Dark
-                                        } else {
-                                            ThemeMode::Light
-                                        },
-                                        None,
-                                        cx,
-                                    );
+                                    wolfshelf_core::theme::apply_mode(*checked, cx);
                                     cx.notify();
                                 }),
                             ),

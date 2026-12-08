@@ -1,4 +1,4 @@
-//! Shared custom title bar used by both the user picker and the app shell.
+//! Shared custom title bar used by every Wolfshelf screen (client and admin).
 //!
 //! Keeping one implementation makes the theme/close controls line up exactly
 //! between screens. All sizes are design pixels scaled with [`crate::ui`], and
@@ -8,7 +8,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::base::InteractiveElementExt as _;
 use gpui_kit::component::{
-    ActiveTheme, Icon, StyledExt as _, Theme, ThemeMode,
+    ActiveTheme, Icon, StyledExt as _, ThemeMode,
     button::{Button, ButtonVariants as _},
     h_flex,
 };
@@ -23,11 +23,15 @@ const BAR_PADDING: f32 = 12.0;
 /// Build the title bar.
 ///
 /// `left` is an optional control group pinned at the start of the bar (the
-/// shell puts its home/select buttons there); the title is centred and `right`
-/// always ends with the theme toggle and the close button.
+/// client shell puts its home/select buttons there); the title is centred and
+/// the bar always ends with the theme toggle and the close button.
+///
+/// `on_theme` receives the new `dark` value when the theme toggle is clicked;
+/// without it the shared light/dark theme is applied directly.
 pub fn render(
     title: impl Into<SharedString>,
     left: Option<AnyElement>,
+    on_theme: Option<std::rc::Rc<dyn Fn(bool, &mut App)>>,
     on_close: impl Fn(&mut Window, &mut App) + 'static,
     cx: &mut App,
 ) -> Div {
@@ -37,10 +41,10 @@ pub fn render(
 
     let mut bar = h_flex()
         .relative()
-        .h(crate::ui::scaled(BAR_HEIGHT))
+        .h(crate::scale::scaled(BAR_HEIGHT))
         .flex_shrink_0()
         .items_center()
-        .px(crate::ui::scaled(BAR_PADDING))
+        .px(crate::scale::scaled(BAR_PADDING))
         .border_b_1()
         .border_color(cx.theme().border);
 
@@ -76,16 +80,12 @@ pub fn render(
                     } else {
                         t!("theme.to_dark")
                     })
-                    .on_click(|_, _, cx| {
-                        Theme::change(
-                            if cx.theme().mode == ThemeMode::Dark {
-                                ThemeMode::Light
-                            } else {
-                                ThemeMode::Dark
-                            },
-                            None,
-                            cx,
-                        );
+                    .on_click(move |_, _, cx| {
+                        let dark = cx.theme().mode != ThemeMode::Dark;
+                        match &on_theme {
+                            Some(on_theme) => on_theme(dark, cx),
+                            None => wolfshelf_core::theme::apply_mode(dark, cx),
+                        }
                     }),
             )
             .child(

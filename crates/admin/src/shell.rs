@@ -1,9 +1,8 @@
 //! Admin shell: Games, Wolf and Config pages.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::base::InteractiveElementExt as _;
 use gpui_kit::component::{
-    ActiveTheme, Icon, Sizable as _, StyledExt,
+    ActiveTheme, StyledExt,
     button::{Button, ButtonVariants as _},
     h_flex, v_flex,
 };
@@ -125,36 +124,20 @@ impl AdminApp {
     }
 
     fn render_titlebar(&self, _window: &mut Window, cx: &mut Context<Self>) -> Div {
-        h_flex()
-            .h(wolfshelf_ui::scale::scaled(50.0))
-            .flex_shrink_0()
-            .items_center()
-            .gap_2()
-            .px_3()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child(div().text_sm().font_semibold().child(t!("admin.title")))
-            .child(
-                div()
-                    .id("titlebar-drag")
-                    .flex_1()
-                    .h_full()
-                    .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
-                    .on_double_click(|_, window, _| window.zoom_window()),
-            )
-            .child(
-                div()
-                    .id("win-close")
-                    .size(wolfshelf_ui::scale::scaled(28.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(wolfshelf_ui::scale::scaled(6.0))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(cx.theme().danger))
-                    .child(Icon::new(IconName::Close).small())
-                    .on_click(|_, window, _| window.remove_window()),
-            )
+        // Same bar as the client: centred title, theme toggle, close button.
+        let on_theme = std::rc::Rc::new(|dark: bool, cx: &mut App| {
+            let mut settings = wolfshelf_core::settings::AdminSettings::load();
+            settings.dark_mode = dark;
+            settings.save();
+            wolfshelf_core::theme::apply_mode(dark, cx);
+        });
+        wolfshelf_ui::titlebar::render(
+            t!("admin.title"),
+            None,
+            Some(on_theme),
+            |window, _| window.remove_window(),
+            cx,
+        )
     }
 
     fn view(&self) -> AnyElement {

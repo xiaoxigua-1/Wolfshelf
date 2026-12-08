@@ -1,7 +1,7 @@
 //! Management settings: Wolf connection and scraper credentials.
 
 use gpui_kit::component::{
-    ActiveTheme, IndexPath, StyledExt, Theme, ThemeMode,
+    ActiveTheme, IndexPath, StyledExt,
     button::{Button, ButtonVariants as _},
     group_box::GroupBox,
     h_flex,
@@ -208,13 +208,7 @@ impl Render for AdminConfigView {
                                     .on_change(cx.listener(|this, checked: &bool, _, cx| {
                                         this.admin.dark_mode = *checked;
                                         this.admin.save();
-                                        let mode = if *checked {
-                                            ThemeMode::Dark
-                                        } else {
-                                            ThemeMode::Light
-                                        };
-                                        Theme::change(mode, None, cx);
-                                        cx.refresh_windows();
+                                        wolfshelf_core::theme::apply_mode(*checked, cx);
                                         cx.notify();
                                     })),
                                 cx,
