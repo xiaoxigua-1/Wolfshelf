@@ -50,19 +50,19 @@ struct CardMetrics {
 impl CardMetrics {
     fn for_viewport(size: Size<Pixels>) -> Self {
         let width = size.width.as_f32();
-        // Cards grow with the window but stay within a sane range: a landscape
-        // rectangle ~18% of the width, clamped so a 4K fullscreen and a small
+        // Cards grow with the window but stay within a sane range: a vertical
+        // rectangle ~13% of the width, clamped so a 4K fullscreen and a small
         // window both look right.
-        let card_width = (width * 0.18).clamp(220.0, 400.0);
-        let card_padding = (card_width * 0.08).clamp(16.0, 32.0);
+        let card_width = (width * 0.13).clamp(180.0, 300.0);
+        let card_padding = (card_width * 0.1).clamp(16.0, 34.0);
         Self {
             card_width,
-            card_height: card_width * 0.62,
+            card_height: card_width * 1.5,
             card_padding,
-            avatar: (card_width * 0.3).clamp(56.0, 128.0),
-            name_text: (card_width * 0.075).clamp(14.0, 30.0),
-            initial_text: (card_width * 0.14).clamp(22.0, 56.0),
-            gap: (card_width * 0.06).clamp(10.0, 24.0),
+            avatar: (card_width * 0.5).clamp(64.0, 140.0),
+            name_text: (card_width * 0.105).clamp(14.0, 30.0),
+            initial_text: (card_width * 0.2).clamp(24.0, 64.0),
+            gap: (card_width * 0.08).clamp(10.0, 26.0),
         }
     }
 }
@@ -142,12 +142,13 @@ impl ProfileView {
             metrics.gap,
         );
 
-        h_flex()
+        v_flex()
             .id(SharedString::from(format!("profile-{}", profile.id)))
             .w(px(card_width))
             .h(px(card_height))
             .gap(px(gap))
             .items_center()
+            .justify_center()
             .p(px(padding))
             .rounded(px(16.0))
             .border_1()
