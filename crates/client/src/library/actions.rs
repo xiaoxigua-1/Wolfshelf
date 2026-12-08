@@ -19,11 +19,16 @@ impl LibraryView {
         };
         let game_id = game.id.clone();
         let settings = crate::settings::AdminSettings::load();
+        let profile_id = cx.global::<data::ActiveUser>().id.clone();
         log::info!("starting game {game_id}");
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    crate::runtime::block_on(crate::wolf::start_game(&settings, &game))
+                    crate::runtime::block_on(crate::wolf::start_game(
+                        &settings,
+                        &game,
+                        Some(&profile_id),
+                    ))
                 })
                 .await;
             match result {

@@ -91,8 +91,17 @@ pub struct Collection {
     pub nav_sort: i64,
 }
 
-/// App-wide game store, loaded from SQLite at startup; the add-game dialogs
-/// append to it (and persist to the DB).
+/// The Wolf profile ("user") the client is acting as. Its id also selects
+/// which client database is opened, so each user's play data is separate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveUser {
+    pub id: String,
+    pub name: String,
+}
+
+impl Global for ActiveUser {}
+
+/// App-wide game store, loaded from the admin TOML at startup.
 pub struct GameLibrary {
     pub games: Vec<Game>,
     /// User-defined collections, ordered by `sort`.

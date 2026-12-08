@@ -35,8 +35,13 @@ pub enum WolfError {
 }
 
 /// Ask Wolf to launch a game: create (or reuse) a lobby for its docker runner
-/// and join it with the current session.
-pub async fn start_game(settings: &AdminSettings, game: &Game) -> Result<(), WolfError> {
+/// and join it with the current session. `profile_id` is the Wolf profile the
+/// user picked in the profile selector; when empty the first profile is used.
+pub async fn start_game(
+    settings: &AdminSettings,
+    game: &Game,
+    profile_id: Option<&str>,
+) -> Result<(), WolfError> {
     let image = settings.wolf_image.trim();
     if image.is_empty() {
         return Err(WolfError::MissingImage);
@@ -83,10 +88,12 @@ pub async fn start_game(settings: &AdminSettings, game: &Game) -> Result<(), Wol
         game.id
     );
 
-    let profile_id = client
-        .list_profiles()
-        .await?
-        .first()
+    let profiles = client.list_profiles().await?;
+    let profile_id = profile_id
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .and_then(|id| profiles.iter().find(|p| p.id == id))
+        .or_else(|| profiles.first())
         .map(|p| p.id.clone())
         .ok_or(WolfError::NoProfile)?;
 
@@ -279,6 +286,27 @@ fn is_lifecycle_event(event: &str) -> bool {
         event.rsplit("::").next().unwrap_or(event),
         "CreateLobbyEvent" | "StopLobbyEvent" | "DockerContainerCreated" | "DockerContainerStopped"
     )
+}
+
+/// One Wolf profile as shown by the client's user selector.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserProfile {
+    pub id: String,
+    pub name: String,
+}
+
+/// List the Wolf profiles a client user can pick from.
+pub async fn list_user_profiles(settings: &AdminSettings) -> Result<Vec<UserProfile>, WolfError> {
+    let client = build_client(settings)?;
+    Ok(client
+        .list_profiles()
+        .await?
+        .into_iter()
+        .map(|profile| UserProfile {
+            id: profile.id,
+            name: profile.name,
+        })
+        .collect())
 }
 
 /// Public client builder for the management GUI.

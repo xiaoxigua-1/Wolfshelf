@@ -1,6 +1,12 @@
 nav.library: "Library"
 nav.records: "Records"
 nav.settings: "Settings"
+profile.title: "Who is playing?"
+profile.subtitle: "Choose your Wolf profile"
+profile.loading: "Loading profiles…"
+profile.enter: "Press to enter"
+profile.none: "No Wolf profiles found"
+
 app.idle: "Idle"
 app.steam_not_ready: "Steam import is not wired up yet."
 logs.title: "Logs"

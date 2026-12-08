@@ -13,6 +13,61 @@ use gpui_kit::component::{
 use gpui_kit::{base::InteractiveElementExt as _, *};
 use rust_i18n::t;
 
+/// Open the client database for a Wolf profile and load its library: game
+/// definitions from the admin TOML, then this user's play state, collections
+/// and membership from their own client database.
+pub fn start_session(profile_id: &str, profile_name: &str, cx: &mut App) -> Result<(), String> {
+    let pool =
+        wolfshelf_core::runtime::block_on(wolfshelf_core::db::open_client_for(Some(profile_id)))
+            .map_err(|err| format!("failed to open client database: {err}"))?;
+
+    let mut games = wolfshelf_core::admin_store::AdminLibrary::load();
+    let play_states =
+        wolfshelf_core::runtime::block_on(wolfshelf_core::db::load_play_states(&pool))
+            .unwrap_or_default();
+    for game in games.iter_mut() {
+        if let Some(state) = play_states.get(&game.id) {
+            game.playtime_hours = state.playtime_secs as f64 / 3600.0;
+            game.last_played = state.last_played.clone();
+            if let Some(status) = state.status {
+                game.status = status;
+            }
+        }
+    }
+    let collections: Vec<wolfshelf_core::data::Collection> =
+        wolfshelf_core::runtime::block_on(wolfshelf_core::db::load_collections(&pool))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|c| wolfshelf_core::data::Collection {
+                id: c.id,
+                name: c.name,
+                sort: c.sort,
+                sort_by: c.sort_by,
+                nav_sort: c.nav_sort,
+            })
+            .collect();
+    let mut membership: std::collections::HashMap<String, std::collections::HashSet<String>> =
+        std::collections::HashMap::new();
+    for (game_id, collection_id) in
+        wolfshelf_core::runtime::block_on(wolfshelf_core::db::load_memberships(&pool))
+            .unwrap_or_default()
+    {
+        membership.entry(game_id).or_default().insert(collection_id);
+    }
+
+    cx.set_global(wolfshelf_core::data::ActiveUser {
+        id: profile_id.to_string(),
+        name: profile_name.to_string(),
+    });
+    cx.set_global(wolfshelf_core::db::ClientDatabase(pool));
+    cx.set_global(wolfshelf_core::data::GameLibrary {
+        games,
+        collections,
+        membership,
+    });
+    Ok(())
+}
+
 /// Reload the game library from the admin app's TOML file and re-apply this
 /// app's own play state. Metadata editing/refreshing happens in the admin app.
 pub fn reload_library(window: &mut Window, cx: &mut App) {

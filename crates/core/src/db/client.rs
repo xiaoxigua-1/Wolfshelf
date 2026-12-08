@@ -36,9 +36,12 @@ pub struct GamePlayState {
     pub status: Option<PlayStatus>,
 }
 
-/// Open (creating if needed) the client database.
-pub async fn open_client() -> Result<SqlitePool, sqlx::Error> {
-    let path = super::client_db_path();
+/// Open (creating if needed) a Wolf profile's client database.
+pub async fn open_client_for(profile_id: Option<&str>) -> Result<SqlitePool, sqlx::Error> {
+    open_client_at(super::client_db_path_for(profile_id)).await
+}
+
+async fn open_client_at(path: std::path::PathBuf) -> Result<SqlitePool, sqlx::Error> {
     log::debug!("opening client database at {}", path.display());
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);

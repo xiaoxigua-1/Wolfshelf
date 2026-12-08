@@ -1,6 +1,12 @@
 nav.library: "ライブラリ"
 nav.records: "記録"
 nav.settings: "設定"
+profile.title: "だれがプレイしますか？"
+profile.subtitle: "Wolf プロファイルを選択"
+profile.loading: "プロファイルを読み込み中…"
+profile.enter: "クリックして開始"
+profile.none: "Wolf プロファイルが見つかりません"
+
 app.idle: "アイドル"
 app.steam_not_ready: "Steam インポートはまだ実装されていません。"
 logs.title: "ログ"
