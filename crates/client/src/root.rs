@@ -3,7 +3,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    ActiveTheme, StyledExt as _,
+    ActiveTheme, Icon, StyledExt as _,
     button::{Button, ButtonVariants as _},
     h_flex, v_flex,
 };
@@ -245,6 +245,8 @@ impl Render for ProfileView {
                     .px_6()
                     .child(div().text_2xl().font_bold().child(t!("profile.title")))
                     .child(
+                        // Icon-only close, anchored so the title stays centred:
+                        // the circled X icon carries the red colour itself.
                         div()
                             .absolute()
                             .right_6()
@@ -254,9 +256,11 @@ impl Render for ProfileView {
                             .items_center()
                             .child(
                                 Button::new("profile-close")
-                                    .danger()
-                                    .icon(IconName::X)
-                                    .label(t!("common.close"))
+                                    .ghost()
+                                    .icon(
+                                        Icon::new(IconName::CircleX).text_color(cx.theme().danger),
+                                    )
+                                    .tooltip(t!("common.close"))
                                     .on_click(cx.listener(|_, _, _, cx| {
                                         cx.emit(ProfilePickerClosed);
                                     })),
