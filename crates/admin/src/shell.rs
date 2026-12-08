@@ -12,11 +12,13 @@ use rust_i18n::t;
 
 use crate::config::AdminConfigView;
 use crate::games::GamesView;
+use crate::users::UsersView;
 use crate::wolf_admin::WolfAdminView;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
     Games,
+    Users,
     Wolf,
     Config,
 }
@@ -25,6 +27,7 @@ pub struct AdminApp {
     page: Page,
     focus_handle: FocusHandle,
     games: Entity<GamesView>,
+    users: Entity<UsersView>,
     wolf: Entity<WolfAdminView>,
     config: Entity<AdminConfigView>,
 }
@@ -35,6 +38,7 @@ impl AdminApp {
             page: Page::Games,
             focus_handle: cx.focus_handle(),
             games: cx.new(|cx| GamesView::new(window, cx)),
+            users: cx.new(|cx| UsersView::new(window, cx)),
             wolf: cx.new(|cx| WolfAdminView::new(window, cx)),
             config: cx.new(|cx| AdminConfigView::new(window, cx)),
         }
@@ -45,6 +49,9 @@ impl AdminApp {
             return;
         }
         self.page = page;
+        if page == Page::Users {
+            self.users.update(cx, |users, cx| users.refresh(cx));
+        }
         cx.notify();
     }
 
@@ -91,6 +98,13 @@ impl AdminApp {
                         IconName::LibraryBig,
                         Page::Games,
                         t!("admin.nav.games"),
+                        cx,
+                    ))
+                    .child(self.nav_button(
+                        "nav-users",
+                        IconName::Users,
+                        Page::Users,
+                        t!("admin.nav.users"),
                         cx,
                     ))
                     .child(self.nav_button(
@@ -146,6 +160,7 @@ impl AdminApp {
     fn view(&self) -> AnyElement {
         match self.page {
             Page::Games => self.games.clone().into_any_element(),
+            Page::Users => self.users.clone().into_any_element(),
             Page::Wolf => self.wolf.clone().into_any_element(),
             Page::Config => self.config.clone().into_any_element(),
         }

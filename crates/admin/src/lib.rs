@@ -11,4 +11,5 @@ pub mod config;
 pub mod games;
 pub mod manage;
 pub mod shell;
+pub mod users;
 pub mod wolf_admin;

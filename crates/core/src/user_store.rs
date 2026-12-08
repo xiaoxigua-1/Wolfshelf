@@ -57,6 +57,14 @@ impl UserSettings {
         }
     }
 
+    /// Remove a user's settings file entirely (used when the profile is deleted).
+    pub fn delete(profile_id: &str) {
+        let name = Self::config_name(profile_id);
+        if let Ok(path) = confy::get_configuration_file_path(APP, Some(name.as_str())) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
     /// Load, mutate and save in one step.
     pub fn update(profile_id: &str, change: impl FnOnce(&mut Self)) {
         let mut settings = Self::load(profile_id);
@@ -215,6 +223,17 @@ mod tests {
             "test-{name}-{}",
             crate::util::short_hash(&std::process::id().to_string())
         )
+    }
+
+    #[test]
+    fn delete_removes_the_file() {
+        let profile = test_profile("delete");
+        create_collection(&profile, "Temp");
+        let path = confy_config_path(&profile);
+        assert!(path.exists(), "expected {path:?} to exist");
+        UserSettings::delete(&profile);
+        assert!(!path.exists());
+        assert!(UserSettings::load(&profile).collections.is_empty());
     }
 
     #[test]

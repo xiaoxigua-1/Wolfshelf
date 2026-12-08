@@ -30,6 +30,8 @@ pub enum WolfError {
     NoLobby,
     #[error("no Wolf profile found")]
     NoProfile,
+    #[error("profile name must not be empty")]
+    EmptyProfileName,
     #[error(transparent)]
     Api(#[from] wolf_api::Error),
 }
@@ -307,6 +309,64 @@ pub async fn list_user_profiles(settings: &AdminSettings) -> Result<Vec<UserProf
             name: profile.name,
         })
         .collect())
+}
+
+/// A Wolf profile as the management GUI sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManagedProfile {
+    pub id: String,
+    pub name: String,
+    /// Whether this profile's client TOML has a password set.
+    pub has_password: bool,
+    pub collection_count: usize,
+}
+
+/// List the Wolf profiles with their client-side state, for the user manager.
+pub async fn list_managed_profiles(
+    settings: &AdminSettings,
+) -> Result<Vec<ManagedProfile>, WolfError> {
+    let client = build_client(settings)?;
+    let profiles = client.list_profiles().await?;
+    Ok(profiles
+        .into_iter()
+        .map(|profile| {
+            let user = crate::user_store::UserSettings::load(&profile.id);
+            ManagedProfile {
+                id: profile.id,
+                name: profile.name,
+                has_password: user.password_hash().is_some(),
+                collection_count: user.collections.len(),
+            }
+        })
+        .collect())
+}
+
+/// Create a new Wolf profile. Wolf requires the id up front, so a UUID is
+/// generated here (a new profile starts with no apps).
+pub async fn add_profile(settings: &AdminSettings, name: &str) -> Result<String, WolfError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(WolfError::EmptyProfileName);
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    let profile = wolf_api::Profile {
+        name: name.to_string(),
+        id: id.clone(),
+        icon_png_path: String::new(),
+        pin: None,
+        apps: Vec::new(),
+    };
+    build_client(settings)?.add_profile(&profile).await?;
+    log::info!("created Wolf profile {name} ({id})");
+    Ok(id)
+}
+
+/// Remove a Wolf profile and its per-user client settings.
+pub async fn remove_profile(settings: &AdminSettings, id: &str) -> Result<(), WolfError> {
+    build_client(settings)?.remove_profile(id).await?;
+    crate::user_store::UserSettings::delete(id);
+    log::info!("removed Wolf profile {id}");
+    Ok(())
 }
 
 /// Public client builder for the management GUI.
