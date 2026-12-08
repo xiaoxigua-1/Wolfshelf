@@ -54,10 +54,7 @@ fn main() {
                 titlebar: Some(TitleBar::title_bar_options()),
                 app_owns_titlebar_drag: true,
                 window_min_size: Some(size(px(960.0), px(600.0))),
-                window_bounds: Some(WindowBounds::Fullscreen(Bounds::new(
-                    point(px(0.0), px(0.0)),
-                    size(px(1280.0), px(800.0)),
-                ))),
+                window_bounds: Some(wolfshelf_ui::window::initial_bounds(cx)),
                 ..Default::default()
             };
             gpui_kit::open_window(options, cx, |window, cx| {

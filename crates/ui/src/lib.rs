@@ -6,6 +6,7 @@ mod format;
 pub mod scale;
 pub mod titlebar;
 mod widgets;
+pub mod window;
 
 pub use format::*;
 pub use widgets::*;
