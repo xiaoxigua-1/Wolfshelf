@@ -255,12 +255,13 @@ impl Render for ProfileView {
                             .flex()
                             .items_center()
                             .child(
+                                // The button sizes its icon from its own size, so
+                                // grow the button to scale the glyph and hit area.
                                 Button::new("profile-close")
                                     .ghost()
+                                    .with_size(gpui_kit::component::Size::Size(px(44.0)))
                                     .icon(
-                                        Icon::new(IconName::CircleX)
-                                            .with_size(gpui_kit::component::Size::Large)
-                                            .text_color(cx.theme().danger),
+                                        Icon::new(IconName::CircleX).text_color(cx.theme().danger),
                                     )
                                     .tooltip(t!("common.close"))
                                     .on_click(cx.listener(|_, _, _, cx| {
