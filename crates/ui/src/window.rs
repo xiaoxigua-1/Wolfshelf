@@ -5,6 +5,9 @@ use gpui_kit::{App, Bounds, Size, WindowBounds, point, px, size};
 /// Bounds used when neither the stream size nor a display is known.
 const FALLBACK: (f32, f32) = (1280.0, 800.0);
 
+/// Padding `gpui-component` adds around the window content on Linux.
+const CLIENT_BORDER: f32 = 20.0;
+
 /// The Moonlight stream resolution, as Wolf passes it to the app container.
 fn stream_size() -> Option<Size<gpui_kit::Pixels>> {
     parse_stream_size(
@@ -38,8 +41,12 @@ pub fn initial_bounds(cx: &App) -> WindowBounds {
 
     let bounds = if let Some(stream) = stream_size() {
         // Wolf's compositor runs at scale 1, so the stream resolution is the
-        // logical size too.
-        Bounds::new(point(px(0.0), px(0.0)), stream)
+        // logical size too. `gpui-component` pads the content by `CLIENT_BORDER`
+        // on every side for its client-side border, so ask for that extra space
+        // to keep the usable area at the stream resolution.
+        let width = stream.width.as_f32() + CLIENT_BORDER * 2.0;
+        let height = stream.height.as_f32() + CLIENT_BORDER * 2.0;
+        Bounds::new(point(px(0.0), px(0.0)), size(px(width), px(height)))
     } else if let Some(display) = display {
         display.bounds()
     } else {
