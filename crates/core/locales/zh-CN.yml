@@ -306,3 +306,16 @@ config.client_language_desc: "只影响本应用的界面语言（元数据语�
 
 admin.games.refreshing: "正在更新 %{count} 个游戏的元数据…"
 admin.games.refresh_all_failed: "%{total} 个游戏全部更新失败（%{count} 个）"
+
+config.password: "密码"
+config.password_desc: "锁定此用户，选择用户后需要输入密码。"
+config.password_set: "设置密码"
+config.password_change: "更改密码"
+config.password_remove: "移除密码"
+config.password_confirm: "确认密码"
+config.password_empty: "密码不能为空。"
+config.password_mismatch: "两次输入的密码不一致。"
+config.password_save_failed: "无法保存密码。"
+lock.title: "欢迎，%{name}"
+lock.unlock: "解锁"
+lock.wrong: "密码错误。"

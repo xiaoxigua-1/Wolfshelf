@@ -11,6 +11,7 @@ pub use wolfshelf_core::{
 
 pub mod config;
 pub mod library;
+pub mod lock;
 pub mod record;
 pub mod root;
 pub mod shell;

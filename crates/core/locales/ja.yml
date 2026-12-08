@@ -306,3 +306,16 @@ config.client_language_desc: "このアプリの表示言語のみ（メタデ�
 
 admin.games.refreshing: "%{count} 件のメタデータを更新中…"
 admin.games.refresh_all_failed: "%{total} 件すべての更新に失敗しました（%{count} 件）"
+
+config.password: "パスワード"
+config.password_desc: "このユーザーをロックします。ユーザー選択後にパスワードが必要になります。"
+config.password_set: "パスワードを設定"
+config.password_change: "パスワードを変更"
+config.password_remove: "パスワードを削除"
+config.password_confirm: "パスワードの確認"
+config.password_empty: "パスワードを入力してください。"
+config.password_mismatch: "パスワードが一致しません。"
+config.password_save_failed: "パスワードを保存できませんでした。"
+lock.title: "ようこそ、%{name}"
+lock.unlock: "ロック解除"
+lock.wrong: "パスワードが違います。"

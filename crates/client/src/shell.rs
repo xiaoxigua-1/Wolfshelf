@@ -25,14 +25,25 @@ pub struct CloseApp;
 
 impl gpui_kit::EventEmitter<CloseApp> for WolfshelfApp {}
 
-/// Open the client database for a Wolf profile and load its library: game
-/// definitions from the admin TOML, then this user's play state, collections
-/// and membership from their own client database.
-pub fn start_session(profile_id: &str, profile_name: &str, cx: &mut App) -> Result<(), String> {
+/// Open a Wolf profile's client database. Returns the pool plus the profile's
+/// password digest, if one is set.
+pub fn open_profile_db(profile_id: &str) -> Result<(sqlx::SqlitePool, Option<String>), String> {
     let pool =
         wolfshelf_core::runtime::block_on(wolfshelf_core::db::open_client_for(Some(profile_id)))
             .map_err(|err| format!("failed to open client database: {err}"))?;
+    let hash = wolfshelf_core::runtime::block_on(wolfshelf_core::db::load_password_hash(&pool))
+        .unwrap_or(None);
+    Ok((pool, hash))
+}
 
+/// Load a profile's library into the app globals. Call only after the user is
+/// authenticated (or when no password is set).
+pub fn start_session(
+    profile_id: &str,
+    profile_name: &str,
+    pool: sqlx::SqlitePool,
+    cx: &mut App,
+) -> Result<(), String> {
     let mut games = wolfshelf_core::admin_store::AdminLibrary::load();
     let play_states =
         wolfshelf_core::runtime::block_on(wolfshelf_core::db::load_play_states(&pool))

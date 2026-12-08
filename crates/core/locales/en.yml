@@ -306,3 +306,16 @@ config.client_language_desc: "Interface language of this app only (metadata lang
 
 admin.games.refreshing: "Refreshing metadata for %{count} game(s)…"
 admin.games.refresh_all_failed: "Metadata refresh failed for all %{count}/%{total} game(s)"
+
+config.password: "Password"
+config.password_desc: "Locks this user. The password is required after picking the user."
+config.password_set: "Set password"
+config.password_change: "Change password"
+config.password_remove: "Remove password"
+config.password_confirm: "Confirm password"
+config.password_empty: "Password must not be empty."
+config.password_mismatch: "Passwords do not match."
+config.password_save_failed: "Could not save the password."
+lock.title: "Welcome, %{name}"
+lock.unlock: "Unlock"
+lock.wrong: "Wrong password."

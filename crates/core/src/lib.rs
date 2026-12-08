@@ -9,6 +9,7 @@ pub mod db;
 pub mod exe;
 pub mod images;
 pub mod ops;
+pub mod password;
 pub mod runtime;
 pub mod scanner;
 pub mod scraper;

@@ -20,14 +20,14 @@ impl gpui_kit::EventEmitter<ProfileChosen> for ProfileView {}
 impl gpui_kit::EventEmitter<ProfilePickerClosed> for ProfileView {}
 
 /// What the picker is doing right now.
-enum Stage {
+enum PickerStage {
     Loading,
     Ready(Vec<UserProfile>),
     Failed(String),
 }
 
 pub struct ProfileView {
-    stage: Stage,
+    stage: PickerStage,
     focus_handle: FocusHandle,
 }
 
@@ -64,7 +64,7 @@ impl CardMetrics {
 impl ProfileView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let view = Self {
-            stage: Stage::Loading,
+            stage: PickerStage::Loading,
             focus_handle: cx.focus_handle(),
         };
         view.load_profiles(window, cx);
@@ -81,9 +81,9 @@ impl ProfileView {
                 .await;
             let _ = this.update_in(cx, |this, _, cx| {
                 this.stage = match result {
-                    Ok(profiles) if !profiles.is_empty() => Stage::Ready(profiles),
-                    Ok(_) => Stage::Failed(t!("profile.none").to_string()),
-                    Err(err) => Stage::Failed(err.to_string()),
+                    Ok(profiles) if !profiles.is_empty() => PickerStage::Ready(profiles),
+                    Ok(_) => PickerStage::Failed(t!("profile.none").to_string()),
+                    Err(err) => PickerStage::Failed(err.to_string()),
                 };
                 cx.notify();
             });
@@ -93,20 +93,20 @@ impl ProfileView {
 
     /// Show a failure message (e.g. the client database could not be opened).
     fn fail(&mut self, message: String, cx: &mut Context<Self>) {
-        self.stage = Stage::Failed(message);
+        self.stage = PickerStage::Failed(message);
         cx.notify();
     }
 
     /// Re-fetch the profiles (used when coming back from the app so a profile
     /// added in Wolf meanwhile shows up).
     pub fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.stage = Stage::Loading;
+        self.stage = PickerStage::Loading;
         cx.notify();
         self.load_profiles(window, cx);
     }
 
     fn retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.stage = Stage::Loading;
+        self.stage = PickerStage::Loading;
         cx.notify();
         self.load_profiles(window, cx);
     }
@@ -186,7 +186,7 @@ impl ProfileView {
     fn render_stage(&self, cx: &mut Context<Self>) -> AnyElement {
         let metrics = CardMetrics::scaled();
         match &self.stage {
-            Stage::Loading => v_flex()
+            PickerStage::Loading => v_flex()
                 .items_center()
                 .gap_2()
                 .child(
@@ -196,7 +196,7 @@ impl ProfileView {
                         .child(t!("profile.loading")),
                 )
                 .into_any_element(),
-            Stage::Failed(message) => v_flex()
+            PickerStage::Failed(message) => v_flex()
                 .items_center()
                 .gap_3()
                 .child(
@@ -211,7 +211,7 @@ impl ProfileView {
                         .on_click(cx.listener(|this, _, window, cx| this.retry(window, cx))),
                 )
                 .into_any_element(),
-            Stage::Ready(profiles) => {
+            PickerStage::Ready(profiles) => {
                 let cards: Vec<AnyElement> = profiles
                     .iter()
                     .cloned()
@@ -258,11 +258,25 @@ impl Render for ProfileView {
     }
 }
 
-/// Window root: shows the profile picker until one is chosen, then the app.
-/// The picker stays alive so the app can return to it.
+/// What the window is currently showing.
+enum Stage {
+    /// Choosing the Wolf user.
+    Picker,
+    /// The chosen user has a password; waiting for it.
+    Lock {
+        profile: UserProfile,
+        pool: sqlx::SqlitePool,
+        lock: Entity<crate::lock::LockView>,
+    },
+    /// Fully loaded app.
+    App(Entity<WolfshelfApp>),
+}
+
+/// Window root: picker → (password prompt) → app. The picker stays alive so
+/// the app can return to it.
 pub struct Root {
     picker: Entity<ProfileView>,
-    app: Option<Entity<WolfshelfApp>>,
+    stage: Stage,
     focus_handle: FocusHandle,
 }
 
@@ -273,40 +287,58 @@ impl Root {
             &picker,
             window,
             |this, _, event: &ProfileChosen, window, cx| {
-                if this.app.is_some() {
+                if !matches!(this.stage, Stage::Picker) {
                     return;
                 }
                 let profile = event.0.clone();
-                match crate::shell::start_session(&profile.id, &profile.name, cx) {
-                    Ok(()) => {
-                        let app = cx.new(|cx| WolfshelfApp::new(window, cx));
-                        // Returning to the picker drops the app and refetches
-                        // the profile list.
+                let (pool, hash) = match crate::shell::open_profile_db(&profile.id) {
+                    Ok(opened) => opened,
+                    Err(err) => {
+                        log::error!("failed to open client database for {profile:?}: {err}");
+                        this.picker.update(cx, |picker, cx| picker.fail(err, cx));
+                        cx.notify();
+                        return;
+                    }
+                };
+
+                match hash {
+                    Some(digest) => {
+                        let lock = cx.new(|cx| {
+                            crate::lock::LockView::new(&profile.name, digest, window, cx)
+                        });
                         cx.subscribe_in(
-                            &app,
+                            &lock,
                             window,
-                            |this, _, _: &crate::shell::BackToUsers, window, cx| {
-                                this.app = None;
+                            |this, _, _: &crate::lock::Unlocked, window, cx| {
+                                let (profile, pool) = match &this.stage {
+                                    Stage::Lock { profile, pool, .. } => {
+                                        (profile.clone(), pool.clone())
+                                    }
+                                    _ => return,
+                                };
+                                this.enter_app(&profile, pool, window, cx);
+                                cx.notify();
+                            },
+                        )
+                        .detach();
+                        cx.subscribe_in(
+                            &lock,
+                            window,
+                            |this, _, _: &crate::lock::LockCancelled, window, cx| {
+                                this.stage = Stage::Picker;
                                 this.picker
                                     .update(cx, |picker, cx| picker.reload(window, cx));
                                 cx.notify();
                             },
                         )
                         .detach();
-                        cx.subscribe_in(
-                            &app,
-                            window,
-                            |_, _, _: &crate::shell::CloseApp, window, _| {
-                                window.remove_window();
-                            },
-                        )
-                        .detach();
-                        this.app = Some(app);
+                        this.stage = Stage::Lock {
+                            profile,
+                            pool,
+                            lock,
+                        };
                     }
-                    Err(err) => {
-                        log::error!("failed to open client database for {profile:?}: {err}");
-                        this.picker.update(cx, |picker, cx| picker.fail(err, cx));
-                    }
+                    None => this.enter_app(&profile, pool, window, cx),
                 }
                 cx.notify();
             },
@@ -322,9 +354,45 @@ impl Root {
         .detach();
         Self {
             picker,
-            app: None,
+            stage: Stage::Picker,
             focus_handle: cx.focus_handle(),
         }
+    }
+
+    fn enter_app(
+        &mut self,
+        profile: &UserProfile,
+        pool: sqlx::SqlitePool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Err(err) = crate::shell::start_session(&profile.id, &profile.name, pool, cx) {
+            log::error!("failed to load session for {profile:?}: {err}");
+            self.picker.update(cx, |picker, cx| picker.fail(err, cx));
+            self.stage = Stage::Picker;
+            return;
+        }
+        let app = cx.new(|cx| WolfshelfApp::new(window, cx));
+        cx.subscribe_in(
+            &app,
+            window,
+            |this, _, _: &crate::shell::BackToUsers, window, cx| {
+                this.stage = Stage::Picker;
+                this.picker
+                    .update(cx, |picker, cx| picker.reload(window, cx));
+                cx.notify();
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            &app,
+            window,
+            |_, _, _: &crate::shell::CloseApp, window, _| {
+                window.remove_window();
+            },
+        )
+        .detach();
+        self.stage = Stage::App(app);
     }
 }
 
@@ -339,9 +407,10 @@ impl Render for Root {
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(match &self.app {
-                Some(app) => app.clone().into_any_element(),
-                None => self.picker.clone().into_any_element(),
+            .child(match &self.stage {
+                Stage::Picker => self.picker.clone().into_any_element(),
+                Stage::Lock { lock, .. } => lock.clone().into_any_element(),
+                Stage::App(app) => app.clone().into_any_element(),
             })
     }
 }

@@ -2,14 +2,16 @@
 
 use gpui_kit::component::{
     ActiveTheme, IndexPath, StyledExt, Theme, ThemeMode,
+    button::{Button, ButtonVariants as _},
     group_box::GroupBox,
     h_flex,
-    input::{Textarea, TextareaState},
+    input::{Input, InputState, Textarea, TextareaState},
     select::{Select, SelectEvent, SelectState},
     switch::Switch,
     tab::{Tab, TabBar},
     v_flex,
 };
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
 
@@ -23,6 +25,12 @@ pub struct ConfigView {
     settings: crate::settings::Settings,
     language: Entity<SelectState<Vec<String>>>,
     theme_css: Entity<TextareaState>,
+    /// New password and confirmation for the user lock.
+    password: Entity<InputState>,
+    password_confirm: Entity<InputState>,
+    /// Whether this user currently has a password set.
+    has_password: bool,
+    password_error: Option<SharedString>,
     scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -56,6 +64,25 @@ impl ConfigView {
                 }
             },
         ));
+        let password = cx.new(|cx| {
+            InputState::new(window, cx)
+                .masked(true)
+                .placeholder(t!("config.password"))
+        });
+        let password_confirm = cx.new(|cx| {
+            InputState::new(window, cx)
+                .masked(true)
+                .placeholder(t!("config.password_confirm"))
+        });
+        password.update(cx, |state, cx| state.set_masked(true, window, cx));
+        password_confirm.update(cx, |state, cx| state.set_masked(true, window, cx));
+        let has_password = {
+            let pool = crate::db::client_pool(cx);
+            crate::runtime::block_on(crate::db::load_password_hash(&pool))
+                .ok()
+                .flatten()
+                .is_some()
+        };
         let theme_css = cx.new(|cx| {
             TextareaState::new(window, cx).default_value(
                 ":root {\n  --primary: hsl(223 42% 57%);\n  --radius: 0.625rem;\n}\n\n.dark {\n  --primary: hsl(223 45% 44%);\n}\n",
@@ -71,6 +98,10 @@ impl ConfigView {
             settings,
             language,
             theme_css,
+            password,
+            password_confirm,
+            has_password,
+            password_error: None,
             scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
         }
@@ -90,6 +121,117 @@ impl ConfigView {
             .cloned()
             .unwrap_or_else(|| "English".to_string());
         self.settings.save();
+    }
+
+    /// Validate the two inputs, then set the password for this user.
+    fn save_password(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let value = self.password.read(cx).value().to_string();
+        let confirm = self.password_confirm.read(cx).value().to_string();
+        if value.is_empty() {
+            self.password_error = Some(t!("config.password_empty").into());
+            cx.notify();
+            return;
+        }
+        if value != confirm {
+            self.password_error = Some(t!("config.password_mismatch").into());
+            cx.notify();
+            return;
+        }
+        let hash = wolfshelf_core::password::hash(&value);
+        let pool = crate::db::client_pool(cx);
+        match crate::runtime::block_on(crate::db::save_password_hash(&pool, &hash)) {
+            Ok(()) => {
+                self.has_password = true;
+                self.password_error = None;
+                self.password
+                    .update(cx, |state, cx| state.set_value("", window, cx));
+                self.password_confirm
+                    .update(cx, |state, cx| state.set_value("", window, cx));
+            }
+            Err(err) => {
+                log::error!("failed to save password: {err}");
+                self.password_error = Some(t!("config.password_save_failed").into());
+            }
+        }
+        cx.notify();
+    }
+
+    fn clear_password(&mut self, cx: &mut Context<Self>) {
+        let pool = crate::db::client_pool(cx);
+        match crate::runtime::block_on(crate::db::clear_password_hash(&pool)) {
+            Ok(()) => {
+                self.has_password = false;
+                self.password_error = None;
+            }
+            Err(err) => {
+                log::error!("failed to clear password: {err}");
+                self.password_error = Some(t!("config.password_save_failed").into());
+            }
+        }
+        cx.notify();
+    }
+
+    /// Password section: set/replace or remove this user's lock.
+    fn render_password_section(&self, cx: &Context<Self>) -> AnyElement {
+        let label = if self.has_password {
+            t!("config.password_change")
+        } else {
+            t!("config.password_set")
+        };
+        let mut section = GroupBox::new()
+            .title(t!("config.password"))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .pb_2()
+                    .child(t!("config.password_desc")),
+            )
+            .child(
+                v_flex()
+                    .gap_2()
+                    .child(
+                        div()
+                            .w(crate::ui::scaled(260.0))
+                            .child(Input::new(&self.password)),
+                    )
+                    .child(
+                        div()
+                            .w(crate::ui::scaled(260.0))
+                            .child(Input::new(&self.password_confirm)),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .pt_2()
+                    .child(
+                        Button::new("password-save")
+                            .primary()
+                            .label(label)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.save_password(window, cx)),
+                            ),
+                    )
+                    .when(self.has_password, |this| {
+                        this.child(
+                            Button::new("password-clear")
+                                .danger()
+                                .label(t!("config.password_remove"))
+                                .on_click(cx.listener(|this, _, _, cx| this.clear_password(cx))),
+                        )
+                    }),
+            );
+        if let Some(error) = self.password_error.clone() {
+            section = section.child(
+                div()
+                    .pt_2()
+                    .text_xs()
+                    .text_color(cx.theme().danger)
+                    .child(error),
+            );
+        }
+        section.into_any_element()
     }
 
     fn row(
@@ -243,6 +385,7 @@ impl Render for ConfigView {
                             ),
                         ),
                 )
+                .child(self.render_password_section(cx))
                 .into_any_element(),
             1 => v_flex()
                 .gap_5()
