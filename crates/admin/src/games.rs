@@ -157,70 +157,15 @@ impl GamesView {
     /// Add one game: pick its executable, detect the name/id from the folder
     /// path (vnite-style), confirm them in a dialog, then scrape.
     fn add_single(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let receiver = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(t!("add.pick_exe").into()),
+        let options = wolfshelf_ui::file_picker::Options {
+            kind: wolfshelf_ui::file_picker::Kind::File,
+            title: t!("add.pick_exe").into(),
+            start: None,
+            extensions: vec!["exe".to_string()],
+        };
+        wolfshelf_ui::file_picker::open(options, window, cx, |exe, window, cx| {
+            add_from_exe(exe, window, cx);
         });
-        let handle = window.window_handle();
-        cx.spawn(async move |_this, cx| {
-            let Ok(Ok(Some(paths))) = receiver.await else {
-                return;
-            };
-            let Some(exe) = paths.first().cloned() else {
-                return;
-            };
-            let dir_path = exe
-                .parent()
-                .map(|dir| dir.to_string_lossy().to_string())
-                .unwrap_or_default();
-            let exe_path = exe
-                .file_name()
-                .map(|name| name.to_string_lossy().to_string())
-                .unwrap_or_default();
-            let exe_stem = exe
-                .file_stem()
-                .map(|name| name.to_string_lossy().to_string())
-                .unwrap_or_default();
-            if exe_stem.is_empty() || dir_path.is_empty() {
-                return;
-            }
-            // Mirror vnite: the folder (walking out of bin/x64) names the
-            // game, and a store id anywhere in the path resolves directly.
-            let root = wolfshelf_core::exe::infer_root_path(std::path::Path::new(&dir_path));
-            let folder = root
-                .file_name()
-                .map(|name| name.to_string_lossy().to_string())
-                .unwrap_or_else(|| exe_stem.clone());
-            let name = wolfshelf_core::exe::normalize_folder_name(&folder);
-            let id = wolfshelf_core::scraper::dlsite::extract_ids(&exe.to_string_lossy())
-                .into_iter()
-                .next()
-                .unwrap_or_default();
-            let settings = wolfshelf_core::settings::AdminSettings::load();
-            let default_source = if settings.default_source.trim().is_empty() {
-                "DLsite".to_string()
-            } else {
-                settings.default_source.clone()
-            };
-            let draft = crate::manage::add_game::Draft {
-                name: name.clone(),
-                id,
-                dir_path: dir_path.clone(),
-                exe_path: exe_path.clone(),
-            };
-            let _ = cx.update_window(handle, move |_, window, cx| {
-                crate::manage::add_game::open(draft, &default_source, window, cx, {
-                    let dir_path = dir_path.clone();
-                    let exe_path = exe_path.clone();
-                    move |confirmed, window, cx| {
-                        add_picked_game(confirmed, dir_path.clone(), exe_path.clone(), window, cx)
-                    }
-                });
-            });
-        })
-        .detach();
     }
 
     /// Re-scrape metadata for one or more games, persisting to the TOML.
@@ -432,7 +377,7 @@ impl GamesView {
 }
 
 impl Render for GamesView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let games = self.games(cx);
         let count = games.len();
         let selected_count = self.selected.len();
@@ -515,7 +460,6 @@ impl Render for GamesView {
                 )
         });
 
-        let handle = window.window_handle();
         let focus = cx.focus_handle();
         v_flex()
             .id("admin-games")
@@ -560,26 +504,26 @@ impl Render for GamesView {
                                     .outline()
                                     .icon(IconName::FolderOpen)
                                     .label(t!("admin.games.add_batch"))
-                                    .on_click(move |_, _, cx| {
-                                        let receiver = cx.prompt_for_paths(PathPromptOptions {
-                                            files: false,
-                                            directories: true,
-                                            multiple: false,
-                                            prompt: Some(t!("library.choose_folder").into()),
-                                        });
-                                        let handle = handle;
-                                        cx.spawn(async move |cx| {
-                                            let Ok(Ok(Some(paths))) = receiver.await else {
-                                                return;
-                                            };
-                                            let Some(dir) = paths.first() else { return };
-                                            let dir = dir.to_string_lossy().to_string();
-                                            let _ = cx.update_window(handle, |_, window, cx| {
-                                                crate::manage::batch_add::open(dir, window, cx);
-                                            });
-                                        })
-                                        .detach();
-                                    }),
+                                    .on_click(cx.listener(|_, _, window, cx| {
+                                        let options = wolfshelf_ui::file_picker::Options {
+                                            kind: wolfshelf_ui::file_picker::Kind::Directory,
+                                            title: t!("library.choose_folder").into(),
+                                            start: None,
+                                            extensions: Vec::new(),
+                                        };
+                                        wolfshelf_ui::file_picker::open(
+                                            options,
+                                            window,
+                                            cx,
+                                            |dir, window, cx| {
+                                                crate::manage::batch_add::open(
+                                                    dir.to_string_lossy().to_string(),
+                                                    window,
+                                                    cx,
+                                                );
+                                            },
+                                        );
+                                    })),
                             ),
                     ),
             )
@@ -652,4 +596,56 @@ fn add_picked_game(
         });
     })
     .detach();
+}
+
+/// Continue the add flow once the executable has been picked.
+fn add_from_exe(exe: std::path::PathBuf, window: &mut Window, cx: &mut App) {
+    let dir_path = exe
+        .parent()
+        .map(|dir| dir.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let exe_path = exe
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let exe_stem = exe
+        .file_stem()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_default();
+    if exe_stem.is_empty() || dir_path.is_empty() {
+        return;
+    }
+    // Mirror vnite: the folder (walking out of bin/x64) names the game, and a
+    // store id anywhere in the path resolves directly.
+    let root = wolfshelf_core::exe::infer_root_path(std::path::Path::new(&dir_path));
+    let folder = root
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| exe_stem.clone());
+    let name = wolfshelf_core::exe::normalize_folder_name(&folder);
+    let id = wolfshelf_core::scraper::dlsite::extract_ids(&exe.to_string_lossy())
+        .into_iter()
+        .next()
+        .unwrap_or_default();
+    let settings = wolfshelf_core::settings::AdminSettings::load();
+    let default_source = if settings.default_source.trim().is_empty() {
+        "DLsite".to_string()
+    } else {
+        settings.default_source.clone()
+    };
+    let draft = crate::manage::add_game::Draft {
+        name,
+        id,
+        dir_path: dir_path.clone(),
+        exe_path: exe_path.clone(),
+    };
+    crate::manage::add_game::open(
+        draft,
+        &default_source,
+        window,
+        cx,
+        move |confirmed, window, cx| {
+            add_picked_game(confirmed, dir_path.clone(), exe_path.clone(), window, cx)
+        },
+    );
 }

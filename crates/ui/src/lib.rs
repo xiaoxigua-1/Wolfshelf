@@ -2,6 +2,7 @@
 
 rust_i18n::i18n!("../core/locales", fallback = "en");
 
+pub mod file_picker;
 mod format;
 pub mod scale;
 pub mod titlebar;

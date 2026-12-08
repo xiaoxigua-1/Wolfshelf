@@ -32,26 +32,22 @@ fn pick_path_into(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let receiver = cx.prompt_for_paths(PathPromptOptions {
-        files: !directories,
-        directories,
-        multiple: false,
-        prompt: Some(prompt.into()),
-    });
-    let handle = window.window_handle();
-    cx.spawn(async move |cx| {
-        let Ok(Ok(Some(paths))) = receiver.await else {
-            return;
-        };
-        let Some(path) = paths.first() else { return };
+    let options = wolfshelf_ui::file_picker::Options {
+        kind: if directories {
+            wolfshelf_ui::file_picker::Kind::Directory
+        } else {
+            wolfshelf_ui::file_picker::Kind::File
+        },
+        title: prompt.into(),
+        start: None,
+        extensions: Vec::new(),
+    };
+    wolfshelf_ui::file_picker::open(options, window, cx, move |path, window, cx| {
         let value = path.to_string_lossy().to_string();
-        let _ = cx.update_window(handle, move |_, window, cx| {
-            let _ = target.update(cx, |state, cx| {
-                state.set_value(value, window, cx);
-            });
+        let _ = target.update(cx, |state, cx| {
+            state.set_value(value, window, cx);
         });
-    })
-    .detach();
+    });
 }
 
 /// Render a path as a clickable fake input that opens the native picker.
@@ -516,33 +512,26 @@ fn pick_exe_into(
     cx: &mut App,
 ) {
     let folder = dir.read(cx).value().trim().to_string();
-    let receiver = cx.prompt_for_paths(PathPromptOptions {
-        files: true,
-        directories: false,
-        multiple: false,
-        prompt: Some(t!("properties.pick_exe").into()),
-    });
-    let handle = window.window_handle();
-    cx.spawn(async move |cx| {
-        let Ok(Ok(Some(paths))) = receiver.await else {
-            return;
-        };
-        let Some(path) = paths.first() else { return };
+    let start = (!folder.is_empty()).then(|| std::path::PathBuf::from(&folder));
+    let options = wolfshelf_ui::file_picker::Options {
+        kind: wolfshelf_ui::file_picker::Kind::File,
+        title: t!("properties.pick_exe").into(),
+        start,
+        extensions: vec!["exe".to_string()],
+    };
+    wolfshelf_ui::file_picker::open(options, window, cx, move |path, window, cx| {
         let rel = if folder.is_empty() {
             path.file_name()
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_default()
         } else {
-            wolfshelf_core::exe::relative_to_dir(std::path::Path::new(&folder), path)
+            wolfshelf_core::exe::relative_to_dir(std::path::Path::new(&folder), &path)
         };
-        let _ = cx.update_window(handle, move |_, window, cx| {
-            let _ = target.update(cx, |state, cx| {
-                state.set_value(rel, window, cx);
-                cx.notify();
-            });
+        let _ = target.update(cx, |state, cx| {
+            state.set_value(rel, window, cx);
+            cx.notify();
         });
-    })
-    .detach();
+    });
 }
 
 /// The metadata inputs a refresh writes back into.

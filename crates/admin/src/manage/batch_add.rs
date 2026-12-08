@@ -285,29 +285,22 @@ impl BatchAddView {
     fn pick_exe(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(row) = self.rows.get(ix) else { return };
         let dir = row.dir_path.clone();
-        let receiver = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(t!("add.pick_exe").into()),
-        });
-        let handle = window.window_handle();
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = receiver.await else {
-                return;
-            };
-            let Some(path) = paths.first() else { return };
-            let rel = crate::exe::relative_to_dir(std::path::Path::new(&dir), path);
-            let _ = cx.update_window(handle, move |_, _, cx| {
-                let _ = this.update(cx, |this, cx| {
-                    if let Some(row) = this.rows.get_mut(ix) {
-                        row.exe_path = rel;
-                        cx.notify();
-                    }
-                });
+        let options = wolfshelf_ui::file_picker::Options {
+            kind: wolfshelf_ui::file_picker::Kind::File,
+            title: t!("add.pick_exe").into(),
+            start: (!dir.is_empty()).then(|| std::path::PathBuf::from(&dir)),
+            extensions: vec!["exe".to_string()],
+        };
+        let this = cx.entity().downgrade();
+        wolfshelf_ui::file_picker::open(options, window, cx, move |path, _window, cx| {
+            let rel = crate::exe::relative_to_dir(std::path::Path::new(&dir), &path);
+            let _ = this.update(cx, |this, cx| {
+                if let Some(row) = this.rows.get_mut(ix) {
+                    row.exe_path = rel;
+                    cx.notify();
+                }
             });
-        })
-        .detach();
+        });
     }
 
     fn pending_count(&self) -> usize {
