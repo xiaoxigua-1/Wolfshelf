@@ -135,7 +135,8 @@ impl FilePickerView {
                         continue;
                     }
                     let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
-                    if !is_dir && !self.matches_filter(&path) {
+                    // Folder mode only lists folders.
+                    if !is_dir && (self.kind == Kind::Directory || !self.matches_filter(&path)) {
                         continue;
                     }
                     entries.push(Entry { path, name, is_dir });
