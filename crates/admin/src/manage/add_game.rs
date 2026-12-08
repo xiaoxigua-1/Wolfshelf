@@ -312,7 +312,7 @@ impl AddGameView {
             if ix > 0 {
                 row = row.child(
                     Icon::new(IconName::ChevronRight)
-                        .size(px(12.0))
+                        .size(wolfshelf_ui::scale::scaled(12.0))
                         .opacity(0.5),
                 );
             }
@@ -332,7 +332,7 @@ impl AddGameView {
         let mut list = v_flex()
             .id("search-results")
             .gap_1()
-            .max_h(px(320.0))
+            .max_h(wolfshelf_ui::scale::scaled(320.0))
             .overflow_y_scroll();
         if self.searched && self.results.is_empty() {
             list = list.child(
@@ -354,14 +354,14 @@ impl AddGameView {
                     .items_center()
                     .px_3()
                     .py_2()
-                    .rounded(px(8.0))
+                    .rounded(wolfshelf_ui::scale::scaled(8.0))
                     .border_1()
                     .border_color(cx.theme().border)
                     .cursor_pointer()
                     .hover(|s| s.bg(cx.theme().secondary))
                     .child(
                         div()
-                            .w(px(90.0))
+                            .w(wolfshelf_ui::scale::scaled(90.0))
                             .flex_shrink_0()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
@@ -383,7 +383,7 @@ impl AddGameView {
                     )
                     .child(
                         Icon::new(IconName::ChevronRight)
-                            .size(px(14.0))
+                            .size(wolfshelf_ui::scale::scaled(14.0))
                             .opacity(0.5),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -505,7 +505,7 @@ impl AddGameView {
                             .id("pick-exe")
                             .px_2()
                             .py_1()
-                            .rounded(px(6.0))
+                            .rounded(wolfshelf_ui::scale::scaled(6.0))
                             .border_1()
                             .border_color(cx.theme().border)
                             .text_sm()
@@ -527,7 +527,7 @@ impl AddGameView {
             .child(
                 div()
                     .id("review-desc")
-                    .max_h(px(160.0))
+                    .max_h(wolfshelf_ui::scale::scaled(160.0))
                     .overflow_y_scroll()
                     .text_sm()
                     .line_height(relative(1.6))
@@ -546,9 +546,9 @@ impl AddGameView {
                     .cursor_pointer()
                     .child(
                         div()
-                            .w(px(140.0))
-                            .h(px(90.0))
-                            .rounded(px(8.0))
+                            .w(wolfshelf_ui::scale::scaled(140.0))
+                            .h(wolfshelf_ui::scale::scaled(90.0))
+                            .rounded(wolfshelf_ui::scale::scaled(8.0))
                             .bg(data::hue(hue))
                             .border_2()
                             .border_color(if selected {
@@ -676,8 +676,8 @@ pub fn open(window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| AddGameView::new(window, cx));
     window.open_dialog(cx, move |dialog, window, _| {
         let width = (window.viewport_size().width * 0.45)
-            .max(px(480.0))
-            .min(px(680.0));
+            .max(wolfshelf_ui::scale::scaled(480.0))
+            .min(wolfshelf_ui::scale::scaled(680.0));
         dialog
             .title(t!("add.title"))
             .width(width)

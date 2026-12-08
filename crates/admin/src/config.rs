@@ -189,12 +189,16 @@ impl Render for AdminConfigView {
                 .child(
                     GroupBox::new()
                         .title(t!("config.tab.appearance"))
-                        .child(self.row(
-                            t!("config.language"),
-                            t!("config.language_desc"),
-                            div().w(px(200.0)).child(Select::new(&self.ui_language)),
-                            cx,
-                        ))
+                        .child(
+                            self.row(
+                                t!("config.language"),
+                                t!("config.language_desc"),
+                                div()
+                                    .w(wolfshelf_ui::scale::scaled(200.0))
+                                    .child(Select::new(&self.ui_language)),
+                                cx,
+                            ),
+                        )
                         .child(
                             self.row(
                                 t!("config.dark_mode"),
@@ -228,7 +232,7 @@ impl Render for AdminConfigView {
                                 t!("config.wolf_socket"),
                                 t!("config.wolf_socket_desc"),
                                 div()
-                                    .w(px(300.0))
+                                    .w(wolfshelf_ui::scale::scaled(300.0))
                                     .child(Input::new(&self.wolf_socket).cleanable(true)),
                                 cx,
                             ),
@@ -238,7 +242,7 @@ impl Render for AdminConfigView {
                                 t!("config.wolf_api"),
                                 t!("config.wolf_api_desc"),
                                 div()
-                                    .w(px(300.0))
+                                    .w(wolfshelf_ui::scale::scaled(300.0))
                                     .child(Input::new(&self.wolf_api_url).cleanable(true)),
                                 cx,
                             ),
@@ -248,7 +252,7 @@ impl Render for AdminConfigView {
                                 t!("config.wolf_image"),
                                 t!("config.wolf_image_desc"),
                                 div()
-                                    .w(px(300.0))
+                                    .w(wolfshelf_ui::scale::scaled(300.0))
                                     .child(Input::new(&self.wolf_image).cleanable(true)),
                                 cx,
                             ),
@@ -276,7 +280,7 @@ impl Render for AdminConfigView {
                                 t!("config.bangumi_token"),
                                 t!("config.bangumi_token_desc"),
                                 div()
-                                    .w(px(280.0))
+                                    .w(wolfshelf_ui::scale::scaled(280.0))
                                     .child(Input::new(&self.bangumi_token).cleanable(true)),
                                 cx,
                             ),
@@ -286,7 +290,7 @@ impl Render for AdminConfigView {
                                 t!("config.scraper_language"),
                                 t!("config.scraper_language_desc"),
                                 div()
-                                    .w(px(200.0))
+                                    .w(wolfshelf_ui::scale::scaled(200.0))
                                     .child(Select::new(&self.scraper_language)),
                                 cx,
                             ),

@@ -147,7 +147,7 @@ impl WolfAdminView {
             .gap_2()
             .border_1()
             .border_color(cx.theme().border)
-            .rounded(px(8.0))
+            .rounded(wolfshelf_ui::scale::scaled(8.0))
             .p_3()
             .child(div().text_sm().font_semibold().child(title))
             .child(body)

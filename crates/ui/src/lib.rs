@@ -3,6 +3,7 @@
 rust_i18n::i18n!("../core/locales", fallback = "en");
 
 mod format;
+pub mod scale;
 mod widgets;
 
 pub use format::*;

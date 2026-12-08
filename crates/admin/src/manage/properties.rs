@@ -68,13 +68,13 @@ fn clickable_path(
     let muted = cx.theme().muted_foreground;
     h_flex()
         .id(id)
-        .h(px(32.0))
+        .h(wolfshelf_ui::scale::scaled(32.0))
         .w_full()
         .min_w_0()
         .items_center()
         .gap_1()
         .px_2()
-        .rounded(px(6.0))
+        .rounded(wolfshelf_ui::scale::scaled(6.0))
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().background)
@@ -149,7 +149,7 @@ pub fn prompt_properties(game_id: String, window: &mut Window, cx: &mut App) {
             .gap_3()
             .child(
                 div()
-                    .w(px(110.0))
+                    .w(wolfshelf_ui::scale::scaled(110.0))
                     .flex_shrink_0()
                     .text_sm()
                     .text_color(muted)
@@ -163,7 +163,7 @@ pub fn prompt_properties(game_id: String, window: &mut Window, cx: &mut App) {
             .gap_3()
             .child(
                 div()
-                    .w(px(110.0))
+                    .w(wolfshelf_ui::scale::scaled(110.0))
                     .flex_shrink_0()
                     .pt_1p5()
                     .text_sm()
@@ -195,13 +195,13 @@ pub fn prompt_properties(game_id: String, window: &mut Window, cx: &mut App) {
 
         dialog
             .title(t!("properties.title", title = title_for_dialog).to_string())
-            .width(px(640.0))
+            .width(wolfshelf_ui::scale::scaled(640.0))
             .child(
                 v_flex()
                     .w_full()
                     .gap_4()
                     .pr_3()
-                    .max_h(px(540.0))
+                    .max_h(wolfshelf_ui::scale::scaled(540.0))
                     .overflow_y_scrollbar()
                     .child(
                         GroupBox::new().title(t!("common.information")).child(
@@ -348,7 +348,7 @@ pub fn prompt_properties(game_id: String, window: &mut Window, cx: &mut App) {
                                         .gap_3()
                                         .child(
                                             div()
-                                                .w(px(110.0))
+                                                .w(wolfshelf_ui::scale::scaled(110.0))
                                                 .flex_shrink_0()
                                                 .text_sm()
                                                 .text_color(muted)

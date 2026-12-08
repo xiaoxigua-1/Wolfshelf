@@ -87,7 +87,7 @@ impl GamesView {
             .text_color(cx.theme().muted_foreground)
             .child(label);
         if let Some(width) = width {
-            cell = cell.w(px(width)).flex_shrink_0();
+            cell = cell.w(wolfshelf_ui::scale::scaled(width)).flex_shrink_0();
         } else {
             cell = cell.flex_1().min_w_0();
         }
@@ -251,17 +251,17 @@ impl GamesView {
             .collect();
         match wolfshelf_core::images::cover_path_for(game) {
             Some(path) => img(path)
-                .w(px(28.0))
-                .h(px(40.0))
+                .w(wolfshelf_ui::scale::scaled(28.0))
+                .h(wolfshelf_ui::scale::scaled(40.0))
                 .flex_shrink_0()
-                .rounded(px(4.0))
+                .rounded(wolfshelf_ui::scale::scaled(4.0))
                 .object_fit(ObjectFit::Cover)
                 .into_any_element(),
             None => div()
-                .w(px(28.0))
-                .h(px(40.0))
+                .w(wolfshelf_ui::scale::scaled(28.0))
+                .h(wolfshelf_ui::scale::scaled(40.0))
                 .flex_shrink_0()
-                .rounded(px(4.0))
+                .rounded(wolfshelf_ui::scale::scaled(4.0))
                 .bg(game.poster)
                 .flex()
                 .items_center()
@@ -294,7 +294,7 @@ impl GamesView {
             .gap_3()
             .px_3()
             .py_2()
-            .rounded(px(6.0))
+            .rounded(wolfshelf_ui::scale::scaled(6.0))
             .cursor_pointer()
             .when(is_selected, |s| s.bg(cx.theme().secondary))
             .hover(|s| s.bg(cx.theme().secondary_hover))
@@ -336,7 +336,7 @@ impl GamesView {
                     )
                     .child(
                         div()
-                            .w(px(96.0))
+                            .w(wolfshelf_ui::scale::scaled(96.0))
                             .flex_shrink_0()
                             .truncate()
                             .text_xs()
@@ -398,11 +398,11 @@ impl Render for GamesView {
                         this.set_all(all_ids.clone(), *checked, cx);
                     })),
             )
-            .child(div().w(px(28.0)).flex_shrink_0())
+            .child(div().w(wolfshelf_ui::scale::scaled(28.0)).flex_shrink_0())
             .child(self.header_cell(t!("admin.games.col_name").to_string(), None, cx))
             .child(self.header_cell(t!("admin.games.col_dir").to_string(), None, cx))
             .child(self.header_cell(t!("admin.games.col_proton").to_string(), Some(96.0), cx))
-            .child(div().w(px(36.0)).flex_shrink_0());
+            .child(div().w(wolfshelf_ui::scale::scaled(36.0)).flex_shrink_0());
 
         let refresh_ids = self.selected.iter().cloned().collect::<Vec<_>>();
         let delete_ids = refresh_ids.clone();
@@ -425,7 +425,7 @@ impl Render for GamesView {
                         })),
                 )
                 .child(
-                    div().w(px(140.0)).child(
+                    div().w(wolfshelf_ui::scale::scaled(140.0)).child(
                         Select::new(&self.proton_choice)
                             .placeholder(t!("admin.games.proton_placeholder").to_string()),
                     ),

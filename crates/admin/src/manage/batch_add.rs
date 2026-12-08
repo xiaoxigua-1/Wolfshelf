@@ -403,7 +403,8 @@ fn cell(weight: f32) -> Div {
 impl Render for BatchAddView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Body height adapts to the viewport (vnite uses 70vh for the dialog).
-        let body_max_h = (window.viewport_size().height * 0.55).max(px(200.0));
+        let body_max_h =
+            (window.viewport_size().height * 0.55).max(wolfshelf_ui::scale::scaled(200.0));
         if self.scanning {
             return v_flex()
                 .w_full()
@@ -504,7 +505,7 @@ impl Render for BatchAddView {
                                 .id(SharedString::from(format!("exe-{ix}")))
                                 .px_1()
                                 .py_0p5()
-                                .rounded(px(4.0))
+                                .rounded(wolfshelf_ui::scale::scaled(4.0))
                                 .text_xs()
                                 .truncate()
                                 .cursor_pointer()
@@ -582,7 +583,7 @@ impl Render for BatchAddView {
                 v_flex()
                     .border_1()
                     .border_color(cx.theme().border)
-                    .rounded(px(8.0))
+                    .rounded(wolfshelf_ui::scale::scaled(8.0))
                     .child(header)
                     .child(body),
             )
@@ -630,8 +631,8 @@ pub fn open(dir: String, window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| BatchAddView::new(dir, window, cx));
     window.open_dialog(cx, move |dialog, window, _| {
         let width = (window.viewport_size().width * 0.72)
-            .max(px(640.0))
-            .min(px(1000.0));
+            .max(wolfshelf_ui::scale::scaled(640.0))
+            .min(wolfshelf_ui::scale::scaled(1000.0));
         dialog
             .title(t!("add.batch"))
             .width(width)

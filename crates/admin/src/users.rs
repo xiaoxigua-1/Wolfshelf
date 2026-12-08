@@ -157,11 +157,11 @@ impl UsersView {
             .gap_3()
             .px_3()
             .py_2()
-            .rounded(px(6.0))
+            .rounded(wolfshelf_ui::scale::scaled(6.0))
             .hover(|s| s.bg(cx.theme().secondary))
             .child(
                 div()
-                    .size(px(32.0))
+                    .size(wolfshelf_ui::scale::scaled(32.0))
                     .flex_shrink_0()
                     .rounded_full()
                     .bg(cx.theme().primary)
@@ -199,7 +199,7 @@ impl UsersView {
                     .gap_3()
                     .child(
                         div()
-                            .w(px(120.0))
+                            .w(wolfshelf_ui::scale::scaled(120.0))
                             .flex_shrink_0()
                             .items_center()
                             .text_xs()
@@ -212,7 +212,7 @@ impl UsersView {
                     )
                     .child(
                         div()
-                            .w(px(110.0))
+                            .w(wolfshelf_ui::scale::scaled(110.0))
                             .flex_shrink_0()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
@@ -368,7 +368,7 @@ fn open_add(users: WeakEntity<UsersView>, window: &mut Window, cx: &mut App) {
     window.open_dialog(cx, move |dialog, _, _| {
         dialog
             .title(t!("admin.users.add"))
-            .width(px(420.0))
+            .width(wolfshelf_ui::scale::scaled(420.0))
             .child(view.clone())
     });
 }

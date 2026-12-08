@@ -73,7 +73,7 @@ impl AdminApp {
 
     fn render_sidebar(&self, cx: &mut Context<Self>) -> Div {
         v_flex()
-            .w(px(56.0))
+            .w(wolfshelf_ui::scale::scaled(56.0))
             .h_full()
             .flex_shrink_0()
             .items_center()
@@ -126,7 +126,7 @@ impl AdminApp {
 
     fn render_titlebar(&self, _window: &mut Window, cx: &mut Context<Self>) -> Div {
         h_flex()
-            .h(px(50.0))
+            .h(wolfshelf_ui::scale::scaled(50.0))
             .flex_shrink_0()
             .items_center()
             .gap_2()
@@ -145,11 +145,11 @@ impl AdminApp {
             .child(
                 div()
                     .id("win-close")
-                    .size(px(28.0))
+                    .size(wolfshelf_ui::scale::scaled(28.0))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(6.0))
+                    .rounded(wolfshelf_ui::scale::scaled(6.0))
                     .cursor_pointer()
                     .hover(|s| s.bg(cx.theme().danger))
                     .child(Icon::new(IconName::Close).small())
@@ -169,6 +169,9 @@ impl AdminApp {
 
 impl Render for AdminApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Scale the whole UI with the window height so a 720p and a 4K stream
+        // look the same size, matching the browse app.
+        wolfshelf_ui::scale::apply(window);
         let content = self.view();
         h_flex()
             .id("admin-root")
