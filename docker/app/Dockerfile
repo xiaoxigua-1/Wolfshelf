@@ -78,6 +78,8 @@ ENV DEBIAN_FRONTEND=noninteractive
 #   libxkbcommon0 libwayland-client0 libfontconfig1 fontconfig
 # Fonts (CJK):
 #   fonts-noto-cjk
+# Icon themes (gpui-kit resolves named icons from the XDG icon theme):
+#   adwaita-icon-theme
 # D-Bus session bus (both apps run under dbus-run-session):
 #   dbus dbus-user-session
 # File dialogs are drawn by the app itself (gpui-kit), so no xdg-desktop-portal
@@ -88,6 +90,7 @@ ARG REQUIRED_PACKAGES="\
     libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libxcb1 \
     libfontconfig1 \
     fontconfig fonts-noto-cjk \
+    adwaita-icon-theme \
     dbus dbus-user-session \
     "
 
@@ -126,7 +129,6 @@ LABEL wolfshelf.app=${APP}
 COPY --chmod=755 docker/app/scripts/launch-comp.sh /opt/gow/launch-comp.sh
 COPY --chmod=755 docker/app/scripts/startup.sh /opt/gow/startup.sh
 COPY --chmod=755 docker/app/scripts/startup-app.sh /opt/gow/startup-app.sh
-COPY docker/app/overlay /
 
 # The selected GPUI binary produced by the build stage.
 COPY --from=builder /opt/wolfshelf-app /usr/local/bin/wolfshelf-app
