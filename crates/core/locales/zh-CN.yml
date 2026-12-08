@@ -300,7 +300,6 @@ admin.games.apply_proton: "应用 Proton 版本"
 admin.games.proton_placeholder: "Proton 版本"
 admin.games.refreshed: "已更新 %{count} 个游戏，%{failed} 个失败"
 
-config.admin_language_desc: "界面语言，同时决定抓取游戏元数据的语言"
 
 config.client_language_desc: "只影响本应用的界面语言（元数据语言请在管理端设置）"
 
@@ -339,3 +338,6 @@ admin.users.remove_desc: "这会删除 Wolf profile 与该用户的本地设置�
 admin.users.reset: "重置密码"
 admin.users.reset_title: "重置 %{name} 的密码？"
 admin.users.reset_desc: "该用户将可以不输入密码直接打开 client。"
+
+config.scraper_language: "爬虫语言"
+config.scraper_language_desc: "抓取游戏资料时使用的语言"

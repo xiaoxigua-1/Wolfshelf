@@ -7,6 +7,16 @@ use wolfshelf_core::{admin_store, data, runtime, settings, theme};
 
 gpui_kit::actions!(wolfshelf, [Quit]);
 
+/// Apply the management app's light/dark theme.
+fn apply_theme(dark: bool, cx: &mut App) {
+    let mode = if dark {
+        gpui_kit::component::ThemeMode::Dark
+    } else {
+        gpui_kit::component::ThemeMode::Light
+    };
+    gpui_kit::component::Theme::change(mode, None, cx);
+}
+
 fn main() {
     env_logger::Builder::from_env(
         env_logger::Env::default().default_filter_or("info,wolfshelf=debug"),
@@ -21,7 +31,8 @@ fn main() {
             theme::init(cx);
 
             let settings = settings::AdminSettings::load();
-            rust_i18n::set_locale(settings::Settings::locale_code(&settings.language));
+            rust_i18n::set_locale(settings::Settings::locale_code(&settings.ui_language));
+            apply_theme(settings.dark_mode, cx);
             cx.set_reduce_motion(true);
 
             // The management app owns the library TOML that the browse app

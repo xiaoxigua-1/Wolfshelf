@@ -300,7 +300,6 @@ admin.games.apply_proton: "Proton バージョンを適用"
 admin.games.proton_placeholder: "Proton バージョン"
 admin.games.refreshed: "%{count} 件を更新、%{failed} 件失敗"
 
-config.admin_language_desc: "表示言語。ゲームのメタデータ取得にもこの言語を使います"
 
 config.client_language_desc: "このアプリの表示言語のみ（メタデータの言語は管理アプリで設定します）"
 
@@ -339,3 +338,6 @@ admin.users.remove_desc: "Wolf プロファイルとこのユーザーのロー�
 admin.users.reset: "パスワードをリセット"
 admin.users.reset_title: "%{name} のパスワードをリセットしますか？"
 admin.users.reset_desc: "このユーザーはパスワードなしでクライアントを開けるようになります。"
+
+config.scraper_language: "スクレイパー言語"
+config.scraper_language_desc: "ゲーム情報を取得するときの言語"

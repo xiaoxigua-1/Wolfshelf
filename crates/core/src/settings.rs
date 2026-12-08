@@ -4,7 +4,8 @@
 //! each user from writing each other's state:
 //!
 //! - `wolfshelf.toml` — appearance, language and wall/nav ordering (client).
-//! - `wolfshelf-admin.toml` — Wolf connection and scraper credentials (admin).
+//! - `wolfshelf-admin.toml` — Wolf connection, appearance and scraper
+//!   credentials (admin).
 //! - `user-<hash>.toml` — per-Wolf-user settings in the same directory:
 //!   password digest, collections and membership (see [`crate::user_store`]).
 
@@ -109,8 +110,12 @@ pub struct AdminSettings {
     pub wolf_socket: String,
     /// Docker image used to launch games.
     pub wolf_image: String,
-    /// UI language label, also used for metadata scraping.
-    pub language: String,
+    /// Language used when fetching game metadata.
+    pub scraper_language: String,
+    /// Interface language (independent of the scraper language).
+    pub ui_language: String,
+    /// Whether the management UI uses the dark theme.
+    pub dark_mode: bool,
     /// Game library records (see `admin_store::GameRecord`).
     pub games: Vec<crate::admin_store::GameRecord>,
 }
@@ -123,7 +128,9 @@ impl Default for AdminSettings {
             wolf_api_url: "http://127.0.0.1:47989".to_string(),
             wolf_socket: String::new(),
             wolf_image: String::new(),
-            language: "English".to_string(),
+            scraper_language: "English".to_string(),
+            ui_language: "English".to_string(),
+            dark_mode: true,
             games: Vec::new(),
         }
     }

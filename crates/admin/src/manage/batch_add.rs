@@ -215,7 +215,7 @@ impl BatchAddView {
         };
         let settings = crate::settings::AdminSettings::load();
         let token = Some(settings.bangumi_token.clone()).filter(|t| !t.is_empty());
-        let locale = crate::scraper::dlsite::Locale::from_language(&settings.language);
+        let locale = crate::scraper::dlsite::Locale::from_language(&settings.scraper_language);
         self.rows[ix].status = RowStatus::Loading;
         cx.notify();
         log::info!("adding batch row {ix}: id={game_id} source={source} query={query}");

@@ -18,7 +18,7 @@ pub async fn refresh_metadata(game: &Game) -> Result<Game, String> {
     let admin = AdminSettings::load();
     let token = Some(admin.bangumi_token.clone()).filter(|t| !t.is_empty());
     // Scraped metadata follows the admin app's language setting.
-    let locale = Locale::from_language(&admin.language);
+    let locale = Locale::from_language(&admin.scraper_language);
     log::info!("refreshing metadata for {} ({source})", game.id);
 
     let meta = crate::scraper::fetch_metadata(&source, &query, token.clone(), locale)

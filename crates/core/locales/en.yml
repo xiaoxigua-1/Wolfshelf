@@ -300,7 +300,6 @@ admin.games.apply_proton: "Apply Proton version"
 admin.games.proton_placeholder: "Proton version"
 admin.games.refreshed: "Refreshed %{count} game(s), %{failed} failed"
 
-config.admin_language_desc: "Interface language and the language used when fetching game metadata"
 
 config.client_language_desc: "Interface language of this app only (metadata language is set in the admin app)"
 
@@ -339,3 +338,6 @@ admin.users.remove_desc: "This deletes the Wolf profile and that user's local se
 admin.users.reset: "Reset password"
 admin.users.reset_title: "Reset %{name}'s password?"
 admin.users.reset_desc: "The user will be able to open the client without a password."
+
+config.scraper_language: "Scraper language"
+config.scraper_language_desc: "Language used when fetching game metadata"

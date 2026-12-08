@@ -300,7 +300,6 @@ admin.games.apply_proton: "套用 Proton 版本"
 admin.games.proton_placeholder: "Proton 版本"
 admin.games.refreshed: "已更新 %{count} 個遊戲，%{failed} 個失敗"
 
-config.admin_language_desc: "介面語言，同時決定抓取遊戲中繼資料的語言"
 
 config.client_language_desc: "只影響本應用程式的介面語言（中繼資料語言請在管理端設定）"
 
@@ -339,3 +338,6 @@ admin.users.remove_desc: "這會刪除 Wolf profile 與該使用者的本機設�
 admin.users.reset: "重設密碼"
 admin.users.reset_title: "重設 %{name} 的密碼？"
 admin.users.reset_desc: "該使用者將可以不輸入密碼直接開啟 client。"
+
+config.scraper_language: "爬蟲語言"
+config.scraper_language_desc: "抓取遊戲資料時使用的語言"
