@@ -3,7 +3,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    ActiveTheme, Icon, StyledExt as _,
+    ActiveTheme, Icon, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
     h_flex, v_flex,
 };
@@ -258,7 +258,9 @@ impl Render for ProfileView {
                                 Button::new("profile-close")
                                     .ghost()
                                     .icon(
-                                        Icon::new(IconName::CircleX).text_color(cx.theme().danger),
+                                        Icon::new(IconName::CircleX)
+                                            .with_size(gpui_kit::component::Size::Large)
+                                            .text_color(cx.theme().danger),
                                     )
                                     .tooltip(t!("common.close"))
                                     .on_click(cx.listener(|_, _, _, cx| {
