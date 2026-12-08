@@ -1,7 +1,7 @@
 nav.library: "Library"
 nav.records: "Records"
 nav.settings: "Settings"
-profile.title: "Who is playing?"
+profile.title: "Select User"
 profile.loading: "Loading profiles…"
 profile.none: "No Wolf profiles found"
 

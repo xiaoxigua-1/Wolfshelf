@@ -1,7 +1,7 @@
 nav.library: "ライブラリ"
 nav.records: "記録"
 nav.settings: "設定"
-profile.title: "だれがプレイしますか？"
+profile.title: "ユーザーを選択"
 profile.loading: "プロファイルを読み込み中…"
 profile.none: "Wolf プロファイルが見つかりません"
 

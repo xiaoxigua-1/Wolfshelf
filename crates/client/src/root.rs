@@ -3,7 +3,9 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    ActiveTheme, Icon, Sizable as _, StyledExt as _, button::Button, h_flex, v_flex,
+    ActiveTheme, StyledExt as _,
+    button::{Button, ButtonVariants as _},
+    h_flex, v_flex,
 };
 use gpui_kit::*;
 use rust_i18n::t;
@@ -37,6 +39,7 @@ pub struct ProfileView {
 /// Sizes derived from the viewport so the cards scale with the resolution.
 struct CardMetrics {
     card_width: f32,
+    card_height: f32,
     card_padding: f32,
     avatar: f32,
     name_text: f32,
@@ -47,17 +50,19 @@ struct CardMetrics {
 impl CardMetrics {
     fn for_viewport(size: Size<Pixels>) -> Self {
         let width = size.width.as_f32();
-        // Cards grow with the window but stay within a sane range: ~22% of the
-        // width, clamped so a 4K fullscreen and a small window both look right.
-        let card_width = (width * 0.22).clamp(200.0, 420.0);
-        let card_padding = (card_width * 0.08).clamp(16.0, 34.0);
+        // Cards grow with the window but stay within a sane range: a landscape
+        // rectangle ~18% of the width, clamped so a 4K fullscreen and a small
+        // window both look right.
+        let card_width = (width * 0.18).clamp(220.0, 400.0);
+        let card_padding = (card_width * 0.08).clamp(16.0, 32.0);
         Self {
             card_width,
+            card_height: card_width * 0.62,
             card_padding,
-            avatar: (card_width * 0.42).clamp(72.0, 176.0),
+            avatar: (card_width * 0.3).clamp(56.0, 128.0),
             name_text: (card_width * 0.075).clamp(14.0, 30.0),
-            initial_text: (card_width * 0.18).clamp(26.0, 76.0),
-            gap: (card_width * 0.09).clamp(12.0, 32.0),
+            initial_text: (card_width * 0.14).clamp(22.0, 56.0),
+            gap: (card_width * 0.06).clamp(10.0, 24.0),
         }
     }
 }
@@ -127,8 +132,9 @@ impl ProfileView {
         let primary_fg = cx.theme().primary_foreground;
         let name = profile.name.clone();
         let click_profile = profile.clone();
-        let (card_width, padding, avatar, name_text, initial_text, gap) = (
+        let (card_width, card_height, padding, avatar, name_text, initial_text, gap) = (
             metrics.card_width,
+            metrics.card_height,
             metrics.card_padding,
             metrics.avatar,
             metrics.name_text,
@@ -136,9 +142,10 @@ impl ProfileView {
             metrics.gap,
         );
 
-        v_flex()
+        h_flex()
             .id(SharedString::from(format!("profile-{}", profile.id)))
             .w(px(card_width))
+            .h(px(card_height))
             .gap(px(gap))
             .items_center()
             .p(px(padding))
@@ -150,6 +157,7 @@ impl ProfileView {
             .child(
                 div()
                     .size(px(avatar))
+                    .flex_shrink_0()
                     .rounded_full()
                     .bg(primary)
                     .flex()
@@ -160,7 +168,13 @@ impl ProfileView {
                     .text_color(primary_fg)
                     .child(initials),
             )
-            .child(div().text_size(px(name_text)).font_semibold().child(name))
+            .child(
+                div()
+                    .min_w_0()
+                    .text_size(px(name_text))
+                    .font_semibold()
+                    .child(name),
+            )
             .on_click(cx.listener(move |_, _, _, cx| {
                 cx.emit(ProfileChosen(click_profile.clone()));
             }))
@@ -213,14 +227,12 @@ impl ProfileView {
 
 impl Render for ProfileView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let close_hover = cx.theme().secondary;
-
         v_flex()
             .id("profile-root")
             .track_focus(&self.focus_handle)
             .size_full()
             .child(
-                // Top bar: title on the left, close button on the right.
+                // Top bar: title on the left, a filled close button on the right.
                 h_flex()
                     .w_full()
                     .h(px(64.0))
@@ -230,16 +242,10 @@ impl Render for ProfileView {
                     .px_6()
                     .child(div().text_2xl().font_bold().child(t!("profile.title")))
                     .child(
-                        div()
-                            .id("profile-close")
-                            .size(px(32.0))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(6.0))
-                            .cursor_pointer()
-                            .hover(move |s| s.bg(close_hover))
-                            .child(Icon::new(IconName::X).small())
+                        Button::new("profile-close")
+                            .danger()
+                            .icon(IconName::X)
+                            .label(t!("common.close"))
                             .on_click(cx.listener(|_, _, _, cx| {
                                 cx.emit(ProfilePickerClosed);
                             })),

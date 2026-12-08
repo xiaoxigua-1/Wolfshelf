@@ -1,7 +1,7 @@
 nav.library: "游戏库"
 nav.records: "记录"
 nav.settings: "设置"
-profile.title: "谁在使用？"
+profile.title: "选择用户"
 profile.loading: "正在加载用户…"
 profile.none: "找不到任何 Wolf 用户"
 
