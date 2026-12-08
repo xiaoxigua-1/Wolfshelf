@@ -1,10 +1,12 @@
 //! Configuration files, persisted with confy (TOML in the platform config dir).
 //!
-//! Two separate files keep the browse app (client) and the management app
-//! (admin) from writing each other's state:
+//! Separate files keep the browse app (client), the management app (admin) and
+//! each user from writing each other's state:
 //!
 //! - `wolfshelf.toml` — appearance, language and wall/nav ordering (client).
 //! - `wolfshelf-admin.toml` — Wolf connection and scraper credentials (admin).
+//! - `user-<hash>.toml` — per-Wolf-user settings in the same directory:
+//!   password digest, collections and membership (see [`crate::user_store`]).
 
 use serde::{Deserialize, Serialize};
 

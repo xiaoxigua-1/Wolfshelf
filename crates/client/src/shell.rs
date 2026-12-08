@@ -25,25 +25,12 @@ pub struct CloseApp;
 
 impl gpui_kit::EventEmitter<CloseApp> for WolfshelfApp {}
 
-/// Open a Wolf profile's client database. Returns the pool plus the profile's
-/// password digest, if one is set.
-pub fn open_profile_db(profile_id: &str) -> Result<(sqlx::SqlitePool, Option<String>), String> {
+/// Open a profile's client database and load its library into the app globals.
+/// Call only after the user is authenticated (or when no password is set).
+pub fn start_session(profile_id: &str, profile_name: &str, cx: &mut App) -> Result<(), String> {
     let pool =
         wolfshelf_core::runtime::block_on(wolfshelf_core::db::open_client_for(Some(profile_id)))
             .map_err(|err| format!("failed to open client database: {err}"))?;
-    let hash = wolfshelf_core::runtime::block_on(wolfshelf_core::db::load_password_hash(&pool))
-        .unwrap_or(None);
-    Ok((pool, hash))
-}
-
-/// Load a profile's library into the app globals. Call only after the user is
-/// authenticated (or when no password is set).
-pub fn start_session(
-    profile_id: &str,
-    profile_name: &str,
-    pool: sqlx::SqlitePool,
-    cx: &mut App,
-) -> Result<(), String> {
     let mut games = wolfshelf_core::admin_store::AdminLibrary::load();
     let play_states =
         wolfshelf_core::runtime::block_on(wolfshelf_core::db::load_play_states(&pool))
@@ -57,26 +44,10 @@ pub fn start_session(
             }
         }
     }
-    let collections: Vec<wolfshelf_core::data::Collection> =
-        wolfshelf_core::runtime::block_on(wolfshelf_core::db::load_collections(&pool))
-            .unwrap_or_default()
-            .into_iter()
-            .map(|c| wolfshelf_core::data::Collection {
-                id: c.id,
-                name: c.name,
-                sort: c.sort,
-                sort_by: c.sort_by,
-                nav_sort: c.nav_sort,
-            })
-            .collect();
-    let mut membership: std::collections::HashMap<String, std::collections::HashSet<String>> =
-        std::collections::HashMap::new();
-    for (game_id, collection_id) in
-        wolfshelf_core::runtime::block_on(wolfshelf_core::db::load_memberships(&pool))
-            .unwrap_or_default()
-    {
-        membership.entry(game_id).or_default().insert(collection_id);
-    }
+    // Collections and membership are per-user TOML, not SQLite.
+    let user = wolfshelf_core::user_store::UserSettings::load(profile_id);
+    let collections = user.ordered_collections();
+    let membership = user.membership_map();
 
     cx.set_global(wolfshelf_core::data::ActiveUser {
         id: profile_id.to_string(),
@@ -111,9 +82,14 @@ pub fn reload_library(window: &mut Window, cx: &mut App) {
     let count = games.len();
     let store = cx.global_mut::<wolfshelf_core::data::GameLibrary>();
     store.games = games;
-    // Drop membership entries for games that no longer exist.
+    // Drop membership entries for games that no longer exist, in memory and in
+    // the user's TOML.
     let ids: std::collections::HashSet<String> = store.games.iter().map(|g| g.id.clone()).collect();
     store.membership.retain(|id, _| ids.contains(id));
+    let profile = cx.global::<wolfshelf_core::data::ActiveUser>().id.clone();
+    wolfshelf_core::user_store::UserSettings::update(&profile, |settings| {
+        settings.membership.retain(|m| ids.contains(&m.game_id));
+    });
     cx.refresh_windows();
     log::info!("reloaded library from admin TOML: {count} games");
     window.push_notification(t!("library.reloaded", count = count).to_string(), cx);

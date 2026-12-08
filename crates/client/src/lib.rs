@@ -6,7 +6,7 @@ rust_i18n::i18n!("../core/locales", fallback = "en");
 // Re-export core modules so the moved GUI code keeps its `crate::data`-style
 // paths.
 pub use wolfshelf_core::{
-    data, db, exe, images, runtime, scanner, scraper, settings, theme, util, wolf,
+    data, db, exe, images, runtime, scanner, scraper, settings, theme, user_store, util, wolf,
 };
 
 pub mod config;

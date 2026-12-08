@@ -78,7 +78,8 @@ pub struct Game {
 
 /// User-defined collection (mirrors vnite's `gameCollectionDoc` at the model
 /// level: id + name + sort). Membership lives in [`GameLibrary::membership`].
-#[derive(Clone, Debug)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Collection {
     pub id: String,
     pub name: String,
@@ -89,6 +90,18 @@ pub struct Collection {
     pub sort_by: String,
     /// Manual display order in the library nav.
     pub nav_sort: i64,
+}
+
+impl Default for Collection {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            sort: 0,
+            sort_by: "name".to_string(),
+            nav_sort: 0,
+        }
+    }
 }
 
 /// The Wolf profile ("user") the client is acting as. Its id also selects

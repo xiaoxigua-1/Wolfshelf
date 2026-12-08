@@ -455,9 +455,8 @@ enum Stage {
 pub struct Root {
     picker: Entity<ProfileView>,
     stage: Stage,
-    /// While the picker asks for a password, the already-opened database of
-    /// that user waits here.
-    pending_db: Option<(UserProfile, sqlx::SqlitePool)>,
+    /// While the picker asks for a password, the chosen user waits here.
+    pending_profile: Option<UserProfile>,
     focus_handle: FocusHandle,
 }
 
@@ -472,26 +471,22 @@ impl Root {
                     return;
                 }
                 let profile = event.0.clone();
-                let (pool, hash) = match crate::shell::open_profile_db(&profile.id) {
-                    Ok(opened) => opened,
-                    Err(err) => {
-                        log::error!("failed to open client database for {profile:?}: {err}");
-                        this.picker.update(cx, |picker, cx| picker.fail(err, cx));
-                        cx.notify();
-                        return;
-                    }
-                };
+                // The password lives in the user's TOML, so no database has to
+                // be opened just to check whether they are locked.
+                let digest = crate::user_store::UserSettings::load(&profile.id)
+                    .password_hash()
+                    .map(str::to_string);
 
-                match hash {
+                match digest {
                     Some(digest) => {
                         // The picker narrows to that user and asks for the
-                        // password; the opened database waits until it verifies.
-                        this.pending_db = Some((profile.clone(), pool));
+                        // password; the profile waits until it verifies.
+                        this.pending_profile = Some(profile.clone());
                         this.picker.update(cx, |picker, cx| {
                             picker.begin_unlock(profile, digest, window, cx)
                         });
                     }
-                    None => this.enter_app(&profile, pool, window, cx),
+                    None => this.enter_app(&profile, window, cx),
                 }
                 cx.notify();
             },
@@ -501,10 +496,10 @@ impl Root {
             &picker,
             window,
             |this, _, _: &ProfileUnlocked, window, cx| {
-                let Some((profile, pool)) = this.pending_db.take() else {
+                let Some(profile) = this.pending_profile.take() else {
                     return;
                 };
-                this.enter_app(&profile, pool, window, cx);
+                this.enter_app(&profile, window, cx);
                 cx.notify();
             },
         )
@@ -520,19 +515,13 @@ impl Root {
         Self {
             picker,
             stage: Stage::Picker,
-            pending_db: None,
+            pending_profile: None,
             focus_handle: cx.focus_handle(),
         }
     }
 
-    fn enter_app(
-        &mut self,
-        profile: &UserProfile,
-        pool: sqlx::SqlitePool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Err(err) = crate::shell::start_session(&profile.id, &profile.name, pool, cx) {
+    fn enter_app(&mut self, profile: &UserProfile, window: &mut Window, cx: &mut Context<Self>) {
+        if let Err(err) = crate::shell::start_session(&profile.id, &profile.name, cx) {
             log::error!("failed to load session for {profile:?}: {err}");
             self.picker.update(cx, |picker, cx| picker.fail(err, cx));
             self.stage = Stage::Picker;
@@ -544,7 +533,7 @@ impl Root {
             window,
             |this, _, _: &crate::shell::BackToUsers, window, cx| {
                 this.stage = Stage::Picker;
-                this.pending_db = None;
+                this.pending_profile = None;
                 this.picker.update(cx, |picker, cx| {
                     picker.clear_lock(cx);
                     picker.reload(window, cx);

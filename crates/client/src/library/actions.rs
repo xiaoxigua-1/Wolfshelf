@@ -6,6 +6,11 @@ use gpui_kit::component::calendar::Date;
 use std::collections::{HashMap, HashSet};
 
 impl LibraryView {
+    /// The current user's Wolf profile id, used for per-user TOML persistence.
+    fn profile_id(cx: &App) -> String {
+        cx.global::<data::ActiveUser>().id.clone()
+    }
+
     pub(super) fn start_game(&mut self, id: String, cx: &mut Context<Self>) {
         let Some(game) = cx
             .global::<data::GameLibrary>()
@@ -448,13 +453,9 @@ impl LibraryView {
         cx: &mut Context<Self>,
     ) {
         data::GameLibrary::add_membership(cx, &game_id, &collection_id);
-        let pool = crate::db::client_pool(cx);
+        let profile = Self::profile_id(cx);
         cx.background_spawn(async move {
-            let _ = crate::runtime::block_on(crate::db::add_game_to_collection(
-                &pool,
-                &game_id,
-                &collection_id,
-            ));
+            crate::user_store::add_game_to_collection(&profile, &game_id, &collection_id);
         })
         .detach();
         cx.notify();
@@ -468,13 +469,9 @@ impl LibraryView {
         cx: &mut Context<Self>,
     ) {
         data::GameLibrary::remove_membership(cx, &game_id, &collection_id);
-        let pool = crate::db::client_pool(cx);
+        let profile = Self::profile_id(cx);
         cx.background_spawn(async move {
-            let _ = crate::runtime::block_on(crate::db::remove_game_from_collection(
-                &pool,
-                &game_id,
-                &collection_id,
-            ));
+            crate::user_store::remove_game_from_collection(&profile, &game_id, &collection_id);
         })
         .detach();
         cx.notify();
@@ -487,32 +484,18 @@ impl LibraryView {
         add_game: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        let pool = crate::db::client_pool(cx);
+        let profile = Self::profile_id(cx);
         let game = add_game.clone();
         cx.spawn(async move |this, cx| {
             let created = cx
-                .background_spawn(async move {
-                    crate::runtime::block_on(crate::db::create_collection(&pool, &name))
-                        .ok()
-                        .map(|c| (c.id, c.name, c.sort, c.sort_by, c.nav_sort))
-                })
+                .background_spawn(
+                    async move { crate::user_store::create_collection(&profile, &name) },
+                )
                 .await;
-            let Some((id, name, sort, sort_by, nav_sort)) = created else {
-                return;
-            };
             let _ = this.update(cx, |this, cx| {
-                data::GameLibrary::add_collection(
-                    cx,
-                    data::Collection {
-                        id: id.clone(),
-                        name,
-                        sort,
-                        sort_by,
-                        nav_sort,
-                    },
-                );
+                data::GameLibrary::add_collection(cx, created.clone());
                 if let Some(game_id) = game {
-                    this.add_game_to_collection(game_id, id, cx);
+                    this.add_game_to_collection(game_id, created.id, cx);
                 }
                 cx.notify();
             });
@@ -523,9 +506,9 @@ impl LibraryView {
     /// Rename a collection (memory + DB).
     pub(super) fn rename_collection(&mut self, id: String, name: String, cx: &mut Context<Self>) {
         data::GameLibrary::rename_collection(cx, &id, &name);
-        let pool = crate::db::client_pool(cx);
+        let profile = Self::profile_id(cx);
         cx.background_spawn(async move {
-            let _ = crate::runtime::block_on(crate::db::rename_collection(&pool, &id, &name));
+            crate::user_store::rename_collection(&profile, &id, &name);
         })
         .detach();
         cx.notify();
@@ -534,9 +517,9 @@ impl LibraryView {
     /// Delete a collection and its memberships (memory + DB).
     pub(super) fn delete_collection(&mut self, id: String, cx: &mut Context<Self>) {
         data::GameLibrary::remove_collection(cx, &id);
-        let pool = crate::db::client_pool(cx);
+        let profile = Self::profile_id(cx);
         cx.background_spawn(async move {
-            let _ = crate::runtime::block_on(crate::db::delete_collection(&pool, &id));
+            crate::user_store::delete_collection(&profile, &id);
         })
         .detach();
         cx.notify();
@@ -545,10 +528,10 @@ impl LibraryView {
     /// Set the wall sort mode for one collection (memory + DB).
     pub(super) fn set_collection_sort(&mut self, id: String, sort: SortBy, cx: &mut Context<Self>) {
         data::GameLibrary::set_collection_sort(cx, &id, sort.id_part());
-        let pool = crate::db::client_pool(cx);
+        let profile = Self::profile_id(cx);
         let sort_by = sort.id_part().to_string();
         cx.background_spawn(async move {
-            let _ = crate::runtime::block_on(crate::db::set_collection_sort(&pool, &id, &sort_by));
+            crate::user_store::set_collection_sort(&profile, &id, &sort_by);
         })
         .detach();
         cx.notify();
@@ -568,9 +551,9 @@ impl LibraryView {
             .iter()
             .map(|c| c.id.clone())
             .collect();
-        let pool = crate::db::client_pool(cx);
+        let profile = Self::profile_id(cx);
         cx.background_spawn(async move {
-            let _ = crate::runtime::block_on(crate::db::reorder_collections(&pool, &ids));
+            crate::user_store::reorder_collections(&profile, &ids);
         })
         .detach();
         cx.notify();
@@ -597,9 +580,9 @@ impl LibraryView {
             return;
         }
         data::GameLibrary::apply_nav_collection_order(cx, &ids);
-        let pool = crate::db::client_pool(cx);
+        let profile = Self::profile_id(cx);
         cx.background_spawn(async move {
-            let _ = crate::runtime::block_on(crate::db::reorder_nav_collections(&pool, &ids));
+            crate::user_store::reorder_nav_collections(&profile, &ids);
         })
         .detach();
         cx.notify();
@@ -782,11 +765,9 @@ impl LibraryView {
         settings.wall_all_position = all_position;
         settings.save();
         data::GameLibrary::apply_wall_order(cx, &positions);
-        let pool = crate::db::client_pool(cx);
+        let profile = Self::profile_id(cx);
         cx.background_spawn(async move {
-            let _ = crate::runtime::block_on(crate::db::reorder_collection_positions(
-                &pool, &positions,
-            ));
+            crate::user_store::reorder_collection_positions(&profile, &positions);
         })
         .detach();
         self.collection_sort_mode = false;

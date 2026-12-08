@@ -35,6 +35,11 @@ pub struct ConfigView {
     _subscriptions: Vec<Subscription>,
 }
 
+/// The Wolf profile id of the signed-in user (their TOML file is keyed on it).
+fn current_profile(cx: &App) -> String {
+    cx.global::<wolfshelf_core::data::ActiveUser>().id.clone()
+}
+
 impl ConfigView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = crate::settings::Settings::load();
@@ -76,13 +81,9 @@ impl ConfigView {
         });
         password.update(cx, |state, cx| state.set_masked(true, window, cx));
         password_confirm.update(cx, |state, cx| state.set_masked(true, window, cx));
-        let has_password = {
-            let pool = crate::db::client_pool(cx);
-            crate::runtime::block_on(crate::db::load_password_hash(&pool))
-                .ok()
-                .flatten()
-                .is_some()
-        };
+        let has_password = crate::user_store::UserSettings::load(&current_profile(cx))
+            .password_hash()
+            .is_some();
         let theme_css = cx.new(|cx| {
             TextareaState::new(window, cx).default_value(
                 ":root {\n  --primary: hsl(223 42% 57%);\n  --radius: 0.625rem;\n}\n\n.dark {\n  --primary: hsl(223 45% 44%);\n}\n",
@@ -137,37 +138,25 @@ impl ConfigView {
             cx.notify();
             return;
         }
-        let hash = wolfshelf_core::password::hash(&value);
-        let pool = crate::db::client_pool(cx);
-        match crate::runtime::block_on(crate::db::save_password_hash(&pool, &hash)) {
-            Ok(()) => {
-                self.has_password = true;
-                self.password_error = None;
-                self.password
-                    .update(cx, |state, cx| state.set_value("", window, cx));
-                self.password_confirm
-                    .update(cx, |state, cx| state.set_value("", window, cx));
-            }
-            Err(err) => {
-                log::error!("failed to save password: {err}");
-                self.password_error = Some(t!("config.password_save_failed").into());
-            }
-        }
+        let digest = wolfshelf_core::password::hash(&value);
+        let profile = current_profile(cx);
+        crate::user_store::UserSettings::update(&profile, |settings| {
+            settings.password_hash = Some(digest)
+        });
+        self.has_password = true;
+        self.password_error = None;
+        self.password
+            .update(cx, |state, cx| state.set_value("", window, cx));
+        self.password_confirm
+            .update(cx, |state, cx| state.set_value("", window, cx));
         cx.notify();
     }
 
     fn clear_password(&mut self, cx: &mut Context<Self>) {
-        let pool = crate::db::client_pool(cx);
-        match crate::runtime::block_on(crate::db::clear_password_hash(&pool)) {
-            Ok(()) => {
-                self.has_password = false;
-                self.password_error = None;
-            }
-            Err(err) => {
-                log::error!("failed to clear password: {err}");
-                self.password_error = Some(t!("config.password_save_failed").into());
-            }
-        }
+        let profile = current_profile(cx);
+        crate::user_store::UserSettings::update(&profile, |settings| settings.password_hash = None);
+        self.has_password = false;
+        self.password_error = None;
         cx.notify();
     }
 

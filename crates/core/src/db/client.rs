@@ -81,24 +81,7 @@ async fn open_client_at(path: std::path::PathBuf) -> Result<SqlitePool, sqlx::Er
             last_played TEXT NOT NULL DEFAULT '—',
             status TEXT NOT NULL DEFAULT 'Unplayed'
         );
-        CREATE TABLE IF NOT EXISTS collections (
-            id TEXT PRIMARY KEY,
-            name TEXT NOT NULL,
-            sort INTEGER NOT NULL DEFAULT 0,
-            sort_by TEXT NOT NULL DEFAULT 'name',
-            nav_sort INTEGER NOT NULL DEFAULT 0
-        );
-        CREATE TABLE IF NOT EXISTS game_collections (
-            game_id TEXT NOT NULL,
-            collection_id TEXT NOT NULL,
-            PRIMARY KEY (game_id, collection_id)
-        );
-        CREATE INDEX IF NOT EXISTS idx_gc_game ON game_collections(game_id);
-        CREATE INDEX IF NOT EXISTS idx_gc_coll ON game_collections(collection_id);
-        CREATE TABLE IF NOT EXISTS user_lock (
-            id INTEGER PRIMARY KEY CHECK (id = 1),
-            password_hash TEXT NOT NULL
-        );",
+        ",
     )
     .execute(&migrate)
     .await?;
@@ -291,34 +274,6 @@ fn session_from_row(row: &sqlx::sqlite::SqliteRow) -> PlaySession {
     }
 }
 
-/// The stored password digest for this user, or `None` when no password is set.
-pub async fn load_password_hash(pool: &SqlitePool) -> Result<Option<String>, sqlx::Error> {
-    let row: Option<(String,)> = sqlx::query_as("SELECT password_hash FROM user_lock WHERE id = 1")
-        .fetch_optional(pool)
-        .await?;
-    Ok(row.map(|(hash,)| hash))
-}
-
-/// Set (or replace) this user's password digest.
-pub async fn save_password_hash(pool: &SqlitePool, hash: &str) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "INSERT INTO user_lock (id, password_hash) VALUES (1, ?1)
-         ON CONFLICT(id) DO UPDATE SET password_hash = excluded.password_hash",
-    )
-    .bind(hash)
-    .execute(pool)
-    .await?;
-    Ok(())
-}
-
-/// Remove the password, so the user is no longer prompted.
-pub async fn clear_password_hash(pool: &SqlitePool) -> Result<(), sqlx::Error> {
-    sqlx::query("DELETE FROM user_lock WHERE id = 1")
-        .execute(pool)
-        .await?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -343,28 +298,6 @@ mod tests {
         .await
         .unwrap();
         pool
-    }
-
-    #[test]
-    fn password_lock_roundtrips() {
-        runtime::block_on(async {
-            let pool = mem_pool().await;
-            sqlx::query(
-                "CREATE TABLE user_lock (id INTEGER PRIMARY KEY CHECK (id = 1), password_hash TEXT NOT NULL)",
-            )
-            .execute(&pool)
-            .await
-            .unwrap();
-
-            assert_eq!(load_password_hash(&pool).await.unwrap(), None);
-            let hash = crate::password::hash("secret");
-            save_password_hash(&pool, &hash).await.unwrap();
-            let stored = load_password_hash(&pool).await.unwrap().unwrap();
-            assert!(crate::password::verify(&stored, "secret"));
-
-            clear_password_hash(&pool).await.unwrap();
-            assert_eq!(load_password_hash(&pool).await.unwrap(), None);
-        });
     }
 
     #[test]

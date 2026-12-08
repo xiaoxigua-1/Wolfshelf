@@ -15,5 +15,6 @@ pub mod scanner;
 pub mod scraper;
 pub mod settings;
 pub mod theme;
+pub mod user_store;
 pub mod util;
 pub mod wolf;

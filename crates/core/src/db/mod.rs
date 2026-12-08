@@ -6,10 +6,8 @@
 //! inside `cx.background_spawn`.
 
 pub mod client;
-pub mod client_collections;
 
 pub use client::*;
-pub use client_collections::*;
 
 use std::path::{Path, PathBuf};
 
