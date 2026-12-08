@@ -154,6 +154,80 @@ impl GamesView {
             )
     }
 
+    /// Add one game: pick its executable, then build the record from the
+    /// folder (scraping by the exe name, falling back to a local entry).
+    fn add_single(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(t!("add.pick_exe").into()),
+        });
+        let handle = window.window_handle();
+        cx.spawn(async move |_this, cx| {
+            let Ok(Ok(Some(paths))) = receiver.await else {
+                return;
+            };
+            let Some(exe) = paths.first().cloned() else {
+                return;
+            };
+            let dir_path = exe
+                .parent()
+                .map(|dir| dir.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let exe_path = exe
+                .file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let name = exe
+                .file_stem()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_default();
+            if name.is_empty() || dir_path.is_empty() {
+                return;
+            }
+            let settings = wolfshelf_core::settings::AdminSettings::load();
+            let source = if settings.default_source.trim().is_empty() {
+                "DLsite".to_string()
+            } else {
+                settings.default_source.clone()
+            };
+            let token = Some(settings.bangumi_token.clone()).filter(|t| !t.is_empty());
+            let locale = crate::scraper::dlsite::Locale::from_language(&settings.scraper_language);
+            let game_id = format!("local:{dir_path}");
+            log::info!("adding game {name} from {exe_path} in {dir_path}");
+            let outcome = cx
+                .background_spawn(async move {
+                    crate::runtime::block_on(crate::manage::game_from_folder(
+                        &source, &name, game_id, dir_path, exe_path, token, locale,
+                    ))
+                })
+                .await;
+            let _ = cx.update_window(handle, move |_, window, cx| match outcome {
+                Ok(game) => {
+                    let name = game.title.clone();
+                    wolfshelf_core::admin_store::AdminLibrary::upsert(&game);
+                    if data::GameLibrary::add(cx, game) {
+                        window.push_notification(
+                            t!("notification.added", name = name).to_string(),
+                            cx,
+                        );
+                    } else {
+                        window.push_notification(
+                            t!("notification.already_added", name = name).to_string(),
+                            cx,
+                        );
+                    }
+                }
+                Err(err) => {
+                    log::error!("failed to add game: {err}");
+                    window.push_notification(err, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     /// Re-scrape metadata for one or more games, persisting to the TOML.
     fn refresh(&mut self, ids: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
         if ids.is_empty() {
@@ -482,11 +556,9 @@ impl Render for GamesView {
                                     .outline()
                                     .icon(IconName::Plus)
                                     .label(t!("admin.games.add_single"))
-                                    .on_click(move |_, _, cx| {
-                                        let _ = cx.update_window(handle, |_, window, cx| {
-                                            crate::manage::add_game::open(window, cx);
-                                        });
-                                    }),
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.add_single(window, cx)
+                                    })),
                             )
                             .child(
                                 Button::new("admin-add-batch")

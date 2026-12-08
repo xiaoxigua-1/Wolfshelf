@@ -10,7 +10,7 @@
 //! name. Footer has an "Add all" button. The folder scan is real (src/scanner.rs, ported
 //! from vnite); metadata fetching is still mock until the scraper is wired in.
 
-use crate::data::{self, GameLibrary};
+use crate::data::GameLibrary;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme, Disableable as _, Icon, IndexPath, Sizable as _, StyledExt, WindowExt,
@@ -224,53 +224,9 @@ impl BatchAddView {
             // Network + DB on the background executor; returns the game to cache.
             let outcome = cx
                 .background_spawn(async move {
-                    crate::runtime::block_on(async {
-                        match crate::scraper::fetch_metadata(&source, &query, token.clone(), locale)
-                            .await
-                        {
-                            Ok(Some(meta)) => {
-                                let mut game = data::game_from_dlsite(&game_id, &meta, None);
-                                game.dir_path = dir_path;
-                                game.exe_path = exe_path.clone();
-                                game.source = source.clone();
-                                // Fetch + cache the cover image (best-effort).
-                                if let Ok(url) = crate::scraper::fetch_cover(
-                                    &source,
-                                    &game_id,
-                                    token.clone(),
-                                    locale,
-                                )
-                                .await
-                                    && let Some(path) =
-                                        crate::images::download_cover(&url, &game_id).await
-                                {
-                                    game.cover_path = path;
-                                }
-                                // Wide hero/banner from the first sample screenshot.
-                                if let Ok(url) = crate::scraper::fetch_banner(
-                                    &source,
-                                    &game_id,
-                                    token.clone(),
-                                    locale,
-                                )
-                                .await
-                                    && let Some(path) =
-                                        crate::images::download_banner(&url, &game_id).await
-                                {
-                                    game.banner_path = path;
-                                }
-                                Ok(game)
-                            }
-                            Ok(None) => {
-                                // No match: fall back to a local entry.
-                                let mut game = data::local_game(game_id, name);
-                                game.dir_path = dir_path;
-                                game.exe_path = exe_path.clone();
-                                Ok(game)
-                            }
-                            Err(err) => Err(err.to_string()),
-                        }
-                    })
+                    crate::runtime::block_on(super::game_from_folder(
+                        &source, &query, game_id, dir_path, exe_path, token, locale,
+                    ))
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
