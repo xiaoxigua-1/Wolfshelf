@@ -2,16 +2,12 @@
 
 A multi-stage image that builds one of the two Wolfshelf GUIs and packages the
 compiled binary into the [Games on Whales](https://github.com/games-on-whales/wolf)
-base image, where it runs as the streaming app entrypoint. The `APP` build arg
-selects which one:
+base image. The `APP` build arg selects which one:
 
-| `APP`         | Source          | Binary                  |
-| ------------- | --------------- | ----------------------- |
-| `client` (default) | `crates/client` | `wolfshelf`        |
-| `admin`       | `crates/admin`  | `wolfshelf-admin`        |
-
-File and folder dialogs are drawn by the app itself (a gpui-kit picker), so
-neither app needs `xdg-desktop-portal` or GTK at runtime.
+| `APP`              | Source          | Binary           |
+| ------------------ | --------------- | ---------------- |
+| `client` (default) | `crates/client` | `wolfshelf`      |
+| `admin`            | `crates/admin`  | `wolfshelf-admin` |
 
 The build has two stages:
 
@@ -21,7 +17,7 @@ The build has two stages:
    binary selected by `APP` under a fixed name. Switching `APP` therefore only
    re-runs that tiny copy step, not the compile.
 2. **runtime** — the Wolf base image with Mesa set up, with the binary copied
-   to `/usr/local/bin/wolfshelf-app`. `scripts/startup-app.sh` launches it.
+   to `/usr/local/bin/wolfshelf-app`.
 
 ## Prerequisites
 
@@ -62,33 +58,7 @@ docker build -f docker/app/Dockerfile \
 The build relies on the repository's `.dockerignore`, which keeps the large
 `target/` directory and `.git/` out of the build context.
 
-## Using the image with Wolf
-
-The image is a **docker runner image**: it is what Wolf starts inside a stream
-session, so the container is created and managed by Wolf — do not launch it by
-hand. Point Wolfshelf at it under **Settings → Wolf → Launch image**
-(`wolfshelf-client:latest`, or a registry path such as
-`ghcr.io/<you>/wolfshelf-client:latest`). When you start a game, Wolfshelf calls
-Wolf's `POST /api/v1/runners/start` with this image.
-
-Notes:
-
-- The tag must be reachable by the Wolf/Podman daemon on the host — build it
-  locally on that host, or push it to a registry the host can pull from.
-- The app connects directly to Wolf's Wayland compositor; no X server,
-  gamescope, or sway is started (see `scripts/launch-comp.sh`).
-- A game directory is mounted at `/games/<id>` by Wolfshelf when launching.
-
-## Layout
-
-| File                          | Purpose                                              |
-| ----------------------------- | ---------------------------------------------------- |
-| `Dockerfile`                  | Multi-stage build and runtime setup                  |
-| `scripts/startup.sh`          | Wolf entrypoint; delegates to `startup-app.sh`       |
-| `scripts/startup-app.sh`      | Launches `wolfshelf-app` via the launcher            |
-| `scripts/launch-comp.sh`      | `launcher()` helper: starts a D-Bus session |
-
-## Troubleshooting
+## Troubleshooting the build
 
 - **ABI / glibc mismatch** — the builder stage intentionally uses the same
   `BASE_IMAGE` as the runtime stage so the binary matches the runtime libraries.
@@ -100,19 +70,3 @@ Notes:
 - **Slow rebuilds** — cargo caches are not preserved between builds. For faster
   iteration, mount BuildKit cache directories for `/root/.cargo/registry` and
   `/src/target` with `--mount=type=cache`.
-
-## Configuration
-
-Both apps keep everything in the same directory, so one mount serves the pair:
-
-```
-$HOME/.config/wolfshelf/
-  wolfshelf-admin.toml       # admin settings + game library (read by the client)
-  user-<hash>.toml           # per-Wolf-user appearance, language, ordering,
-                             # password, collections and membership
-  wolfshelf-client-<hash>.db # play history per profile
-  covers/                    # poster cache
-```
-
-Mount that directory (or point both apps' `XDG_CONFIG_HOME` at the same host
-folder) and the admin app edits exactly what the client reads.
