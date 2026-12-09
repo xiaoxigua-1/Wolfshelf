@@ -117,6 +117,12 @@ pub async fn start_game(
     let container_dir = format!("/games/{}", sanitize(&game.id));
     let mut mounts = Vec::new();
     let mut env = Vec::new();
+    // All game containers share one umu data folder, so Proton builds and the
+    // Steam runtime are downloaded once instead of per game.
+    if let Some(umu) = shared_umu_host_dir().await {
+        log::info!("sharing umu data at {}", umu.display());
+        mounts.push(format!("{}:{UMU_DATA_DIR}:rw", umu.display()));
+    }
     let proton = game.proton_version.trim();
     let proton_path = if proton.is_empty() {
         "UMU-Proton"
@@ -721,6 +727,38 @@ async fn host_mount_path(local_path: &Path, apps: &[wolf_api::App]) -> Option<Pa
     None
 }
 
+/// Directory shared by every game container inside Wolf's state folder.
+const SHARED_UMU_DIR: &str = "umu";
+/// Wolf mounts an app's state folder here, whatever the container user's home.
+const WOLF_HOME: &str = "/home/retro";
+/// Where umu keeps its runtime data inside a game container.
+const UMU_DATA_DIR: &str = "/home/retro/.local/share/umu";
+
+/// Host directory holding umu's runtime data, shared by every game container.
+///
+/// Wolf keeps app state under `HOST_APPS_STATE_FOLDER` (`/etc/wolf` by
+/// default). When that folder is mounted into this container it can be
+/// translated directly; otherwise derive it from the home mount Wolf gives this
+/// app (`<state>/<app state folder>/<app title>`).
+async fn shared_umu_host_dir() -> Option<PathBuf> {
+    let state = std::env::var("HOST_APPS_STATE_FOLDER")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "/etc/wolf".to_string());
+    if let Some(host) = own_container_mount_path(Path::new(&state)).await {
+        return Some(host.join(SHARED_UMU_DIR));
+    }
+    let host_home = own_container_mount_path(Path::new(WOLF_HOME)).await?;
+    let state = state_root_from_home(&host_home)?;
+    Some(state.join(SHARED_UMU_DIR))
+}
+
+/// Strip `<app state folder>/<app title>` from Wolf's home mount source.
+fn state_root_from_home(host_home: &Path) -> Option<&Path> {
+    host_home.parent()?.parent()
+}
+
 /// Translate through the mounts of this very container (Docker/Podman API).
 async fn own_container_mount_path(local_path: &Path) -> Option<PathBuf> {
     let container_id = current_container_id()?;
@@ -921,6 +959,15 @@ mod tests {
             app_mount_host_path(Path::new("/elsewhere/Game.exe"), &[]),
             None
         );
+    }
+
+    #[test]
+    fn derives_the_state_root_from_the_home_mount() {
+        assert_eq!(
+            state_root_from_home(Path::new("/srv/wolf/2091706230687987967/Wolfshelf-client")),
+            Some(Path::new("/srv/wolf"))
+        );
+        assert_eq!(state_root_from_home(Path::new("/")), None);
     }
 
     #[test]
