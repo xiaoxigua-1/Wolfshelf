@@ -117,11 +117,14 @@ pub async fn start_game(
     let container_dir = format!("/games/{}", sanitize(&game.id));
     let mut mounts = Vec::new();
     let mut env = Vec::new();
-    // All game containers share one umu data folder, so Proton builds and the
-    // Steam runtime are downloaded once instead of per game.
-    if let Some(umu) = shared_umu_host_dir().await {
-        log::info!("sharing umu data at {}", umu.display());
-        mounts.push(format!("{}:{UMU_DATA_DIR}:rw", umu.display()));
+    // All game containers share the launcher's data folders, so Proton builds
+    // and the Steam runtime are downloaded once instead of per game.
+    if let Some(state) = shared_host_state_dir().await {
+        for (name, container_dir) in SHARED_DATA_DIRS {
+            let host_dir = state.join(name);
+            log::info!("sharing {container_dir} from {}", host_dir.display());
+            mounts.push(format!("{}:{container_dir}:rw", host_dir.display()));
+        }
     }
     let proton = game.proton_version.trim();
     let proton_path = if proton.is_empty() {
@@ -727,31 +730,32 @@ async fn host_mount_path(local_path: &Path, apps: &[wolf_api::App]) -> Option<Pa
     None
 }
 
-/// Directory shared by every game container inside Wolf's state folder.
-const SHARED_UMU_DIR: &str = "umu";
+/// Folders shared by every game container inside Wolf's state folder, with the
+/// path they are mounted at.
+const SHARED_DATA_DIRS: [(&str, &str); 2] = [
+    ("umu", "/home/retro/.local/share/umu"),
+    ("steam", "/home/retro/.local/share/Steam"),
+];
 /// Wolf mounts an app's state folder here, whatever the container user's home.
 const WOLF_HOME: &str = "/home/retro";
-/// Where umu keeps its runtime data inside a game container.
-const UMU_DATA_DIR: &str = "/home/retro/.local/share/umu";
 
-/// Host directory holding umu's runtime data, shared by every game container.
+/// Host directory holding the shared launcher data.
 ///
 /// Wolf keeps app state under `HOST_APPS_STATE_FOLDER` (`/etc/wolf` by
 /// default). When that folder is mounted into this container it can be
 /// translated directly; otherwise derive it from the home mount Wolf gives this
 /// app (`<state>/<app state folder>/<app title>`).
-async fn shared_umu_host_dir() -> Option<PathBuf> {
+async fn shared_host_state_dir() -> Option<PathBuf> {
     let state = std::env::var("HOST_APPS_STATE_FOLDER")
         .ok()
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "/etc/wolf".to_string());
     if let Some(host) = own_container_mount_path(Path::new(&state)).await {
-        return Some(host.join(SHARED_UMU_DIR));
+        return Some(host);
     }
     let host_home = own_container_mount_path(Path::new(WOLF_HOME)).await?;
-    let state = state_root_from_home(&host_home)?;
-    Some(state.join(SHARED_UMU_DIR))
+    state_root_from_home(&host_home).map(Path::to_path_buf)
 }
 
 /// Strip `<app state folder>/<app title>` from Wolf's home mount source.
